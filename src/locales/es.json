@@ -2,6 +2,7 @@
     "common": {
         "cancel": "Cancelar",
         "save": "Guardar",
+        "done": "Listo",
         "continue": "Continuar",
         "back": "Atrás",
         "error": "Error",
@@ -33,8 +34,10 @@
     "auth": {
         "login": "Iniciar sesión",
         "register": "Crear cuenta",
+        "nickname_placeholder": "Tu Apodo",
         "email_placeholder": "Correo",
         "password_placeholder": "Contraseña (mínimo 6 caracteres)",
+        "confirm_password_placeholder": "Confirmar contraseña",
         "forgot_password": "¿Olvidaste la contraseña?",
         "switch_to_register": "¿No tenés cuenta? Crear una",
         "switch_to_login": "¿Ya tenés cuenta? Iniciá sesión",
@@ -42,10 +45,27 @@
         "login_action": "Iniciar sesión",
         "create_title": "Crear Cuenta",
         "login_title": "Bienvenido",
+        "login_subtitle": "Inicia sesión para continuar tu progreso",
         "terms_accept_label": "Acepto los",
+        "i_agree": "Acepto los",
+        "terms": "Términos y Condiciones",
         "terms_link": "Términos de Servicio",
         "privacy_link": "Política de Privacidad",
-        "terms_and": "y"
+        "terms_and": "y",
+        "or_continue_with": "O continúa con",
+        "sign_up": "Crear cuenta",
+        "sign_in": "Iniciar sesión",
+        "already_have_account": "¿Ya tenés cuenta?",
+        "dont_have_account": "¿No tenés cuenta?",
+        "sign_in_link": "Ingresar",
+        "create_account_link": "Crear Cuenta",
+        "passwords_do_not_match": "Las contraseñas no coinciden"
+    },
+    "language_selection": {
+        "title": "Selecciona tu idioma",
+        "subtitle": "Elige tu idioma preferido",
+        "spanish": "Español",
+        "english": "English"
     },
     "terms": {
         "title": "Términos y Condiciones",
@@ -63,16 +83,32 @@
         "step_counter": "Paso {{current}} de {{total}}",
         "step1_title": "Identidad",
         "step1_subtitle": "¿Cómo querés que te llamemos?",
-        "step2_title": "Biométricas",
-        "step2_subtitle": "Personaliza tus cargas de entrenamiento.",
+        "step2_title": "Perfil Básico",
+        "step2_subtitle": "Estos datos nos ayudan a personalizar tu plan.",
+        "step2b_title": "Métricas Físicas",
+        "step2b_subtitle": "Usamos esto para calcular tu volumen óptimo.",
+        "step2_label": "Perfil",
+        "step2b_label": "Métricas",
         "step3_title": "Experiencia",
         "step3_subtitle": "Define tu punto de partida.",
+        "level_selection": {
+            "title": "¿Cuál es tu nivel?",
+            "subtitle": "Seleccioná la opción que mejor te describa",
+            "newcomer": "Nunca entrené",
+            "newcomer_desc": "Menos de 2 meses entrenando",
+            "beginner": "Principiante",
+            "beginner_desc": "2-6 meses entrenando",
+            "intermediate": "Intermedio",
+            "intermediate_desc": "6-12 meses entrenando",
+            "advanced": "Avanzado",
+            "advanced_desc": "+1 año entrenando"
+        },
         "step4_title": "Objetivos",
         "step4_subtitle": "Selecciona hasta 2 prioridades.",
         "step5_title": "Protocolo de Seguridad",
         "step5_subtitle": "¿Tenés alguna lesión o fatiga acumulada?",
         "name_question": "¿Cómo querés que te llamemos?",
-        "name_placeholder": "Tu nombre",
+        "name_placeholder": "Apodo",
         "username_question": "¿Cómo querés que te busquen?",
         "username_placeholder": "nombre de usuario",
         "username_helper": "Solo letras minúsculas, números y guiones bajos.",
@@ -86,8 +122,10 @@
         "gender_label": "Género",
         "gender_male": "M",
         "gender_female": "F",
-        "weight_placeholder": "Peso (kg)",
-        "height_placeholder": "Altura (cm)",
+        "weight_label": "PESO",
+        "height_label": "ALTURA",
+        "weight_placeholder": "Peso",
+        "height_placeholder": "Altura",
         "experience_question": "¿Hace cuánto entrenás?",
         "days_question": "¿Cuántos días por semana querés entrenar?",
         "days_suffix": "días",
@@ -141,7 +179,7 @@
             "assigning": "Asignando Rutina..."
         },
         "privacy_warning": "Sé honesto. Los cálculos de tu plan dependen de datos precisos. Tu información es privada y segura.",
-        "birth_date_label": "Fecha Nacimiento",
+        "birth_date_label": "Fecha de Nacimiento",
         "birth_date_placeholder": "YYYY / MM / DD",
         "years_old": "años",
         "experience": {
@@ -368,6 +406,13 @@
         "confirm": "Confirmar",
         "cancel": "Cancelar"
     },
+    "set_type_picker": {
+        "title": "Tipo de serie",
+        "normal": "Normal",
+        "warmup": "Calentamiento",
+        "left": "Solo Izquierda",
+        "right": "Solo Derecha"
+    },
     "routine_card": {
         "days_per_week": "días/semana",
         "volume": "Volumen",
@@ -414,6 +459,7 @@
         "success_save_subtitle": "Buen trabajo",
         "routine_not_found": "No se encontró la rutina",
         "add_exercise": "Añadir ejercicio",
+        "routine_paused": "La rutina está en pausa",
         "back": "Volver"
     },
     "workout_summary": {
@@ -426,11 +472,6 @@
         "motivation": "¡Excelente trabajo! Cada sesión te acerca más a tu objetivo. La disciplina construye resultados.",
         "back_to_system": "Volver al Sistema",
         "minutes": "min"
-    },
-    "language_selection": {
-        "title": "Selecciona tu idioma",
-        "spanish": "Español",
-        "english": "English"
     },
     "communities": {
         "title": "MENS Community",
@@ -825,5 +866,13 @@
             "glute_bridge": "Puente de Glúteo",
             "leg_raises": "Leg Raises"
         }
+    },
+    "rpe_guide": {
+        "10": "Fallo (0 rep restante)",
+        "9": "1 rep restante",
+        "8": "2 reps restantes",
+        "7": "3 reps restantes",
+        "6": "4-5 reps restantes",
+        "low": "Calentamiento / Técnica"
     }
 }

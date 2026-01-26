@@ -1,86 +1,173 @@
 import { useRouter } from "expo-router";
-import React from "react";
+import { Check } from "lucide-react-native";
+import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PrimaryButton } from '../src/components/common/PrimaryButton';
+import { MercuryContainer } from "../src/components/ui/LiquidMercuryBackground";
 import { changeLanguage } from "../src/config/i18n";
-import { COLORS } from "../src/theme/theme";
+import { COLORS, TYPOGRAPHY } from "../src/theme/theme";
 
 const LanguageScreen: React.FC = () => {
     const router = useRouter();
     const insets = useSafeAreaInsets();
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const [selected, setSelected] = useState<string | null>(i18n.language.startsWith('es') ? 'es' : 'en');
 
-    const handleLanguageSelect = async (lang: "es" | "en") => {
-        await changeLanguage(lang);
-        // Navigate directly to auth screen (terms checkbox is now inline)
+    const handleContinue = async () => {
+        if (!selected) return;
+
+        await changeLanguage(selected as 'es' | 'en');
         router.replace("/auth");
     };
 
+    const LanguageOption = ({ code, label, flag }: { code: string; label: string; flag: string }) => {
+        const isSelected = selected === code;
+        return (
+            <TouchableOpacity
+                style={[
+                    styles.optionButton,
+                    isSelected && styles.optionButtonActive
+                ]}
+                onPress={() => setSelected(code)}
+                activeOpacity={0.8}
+            >
+                <View style={styles.flagContainer}>
+                    <Text style={styles.flag}>{flag}</Text>
+                </View>
+                <Text style={[styles.optionText, isSelected && styles.optionTextActive]}>
+                    {label}
+                </Text>
+                {isSelected && (
+                    <View style={styles.checkIcon}>
+                        <Check size={20} color={COLORS.textInverse} strokeWidth={3} />
+                    </View>
+                )}
+            </TouchableOpacity>
+        );
+    };
+
     return (
-        <View style={[styles.container, { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 20 }]}>
-            <Text style={styles.title}>{t('language_selection.title')}</Text>
+        <MercuryContainer>
+            <View style={[styles.contentContainer, { paddingTop: insets.top + 40, paddingBottom: insets.bottom + 40 }]}>
+                <View style={styles.header}>
+                    <Text style={styles.title}>{t('language_selection.title')}</Text>
+                    <Text style={styles.subtitle}>
+                        {t('language_selection.subtitle') || "Choose your preferred language"}
+                    </Text>
+                </View>
 
-            <View style={styles.optionsContainer}>
-                <TouchableOpacity
-                    style={styles.optionButton}
-                    onPress={() => handleLanguageSelect("es")}
-                    activeOpacity={0.8}
-                >
-                    <Text style={styles.flag}>🇪🇸</Text>
-                    <Text style={styles.optionText}>{t('language_selection.spanish')}</Text>
-                </TouchableOpacity>
+                <View style={styles.optionsContainer}>
+                    <LanguageOption
+                        code="es"
+                        label={t('language_selection.spanish')}
+                        flag="🇪🇸"
+                    />
+                    <LanguageOption
+                        code="en"
+                        label={t('language_selection.english')}
+                        flag="🇺🇸"
+                    />
+                </View>
 
-                <TouchableOpacity
-                    style={styles.optionButton}
-                    onPress={() => handleLanguageSelect("en")}
-                    activeOpacity={0.8}
-                >
-                    <Text style={styles.flag}>🇺🇸</Text>
-                    <Text style={styles.optionText}>{t('language_selection.english')}</Text>
-                </TouchableOpacity>
+                <View style={styles.footer}>
+                    <PrimaryButton
+                        title={t('common.continue') || "Continue"}
+                        onPress={handleContinue}
+                        disabled={!selected}
+                        style={styles.continueButton}
+                    />
+                </View>
             </View>
-        </View>
+        </MercuryContainer>
     );
 };
 
 export default LanguageScreen;
 
 const styles = StyleSheet.create({
-    container: {
+    contentContainer: {
         flex: 1,
-        backgroundColor: COLORS.background,
         paddingHorizontal: 24,
-        alignItems: "center",
-        justifyContent: "center",
+    },
+    header: {
+        alignItems: 'center',
+        marginBottom: 40,
     },
     title: {
+        ...TYPOGRAPHY.display,
         fontSize: 28,
-        fontWeight: "700",
         color: COLORS.textPrimary,
-        marginBottom: 48,
+        textAlign: "center",
+        marginBottom: 8,
+        textShadowColor: 'rgba(0,0,0,0.5)',
+        textShadowOffset: { width: 0, height: 2 },
+        textShadowRadius: 4,
+    },
+    subtitle: {
+        ...TYPOGRAPHY.body,
+        fontSize: 16,
+        color: 'rgba(255,255,255,0.6)',
         textAlign: "center",
     },
     optionsContainer: {
-        width: "100%",
-        gap: 16,
+        flex: 1,
+        justifyContent: 'center',
+        gap: 20,
     },
     optionButton: {
         flexDirection: "row",
         alignItems: "center",
-        backgroundColor: COLORS.surface,
-        padding: 20,
-        borderRadius: 16,
-        borderWidth: 1,
-        borderColor: COLORS.border,
+        backgroundColor: 'rgba(255,255,255,0.05)', // Glassy nice look
+        padding: 24,
+        borderRadius: 24,
+        borderWidth: 1.5,
+        borderColor: 'rgba(255,255,255,0.1)',
     },
-    flag: {
-        fontSize: 32,
+    optionButtonActive: {
+        backgroundColor: 'rgba(47, 107, 253, 0.15)', // Primary color low opacity
+        borderColor: COLORS.primary,
+    },
+    flagContainer: {
+        width: 48,
+        height: 48,
+        borderRadius: 24,
+        backgroundColor: 'rgba(255,255,255,0.1)',
+        alignItems: 'center',
+        justifyContent: 'center',
         marginRight: 16,
     },
+    flag: {
+        fontSize: 28,
+    },
     optionText: {
+        flex: 1,
         fontSize: 18,
         fontWeight: "600",
+        color: 'rgba(255,255,255,0.7)',
+    },
+    optionTextActive: {
         color: COLORS.textPrimary,
+        fontWeight: "700",
+    },
+    checkIcon: {
+        width: 28,
+        height: 28,
+        borderRadius: 14,
+        backgroundColor: COLORS.primary,
+        alignItems: 'center',
+        justifyContent: 'center',
+    },
+    footer: {
+        marginTop: 20,
+    },
+    continueButton: {
+        width: '100%',
+        shadowColor: COLORS.primary,
+        shadowOffset: { width: 0, height: 4 },
+        shadowOpacity: 0.3,
+        shadowRadius: 12,
+        elevation: 8,
     },
 });

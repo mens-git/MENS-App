@@ -19,14 +19,7 @@ export type UserGoal =
     | 'strength'      // Fuerza Máxima
     | 'endurance';    // Resistencia/Complemento
 
-export type AcquisitionSource =
-    | 'instagram'
-    | 'tiktok'
-    | 'youtube'
-    | 'google'
-    | 'friend'
-    | 'other'
-    | null;
+
 
 export type Equipment =
     | 'full_gym'      // Gimnasio completo
@@ -53,7 +46,6 @@ export interface UserProfile {
     equipment: Equipment | null;
     injuries: ('shoulders' | 'knees' | 'lower_back' | 'wrists' | 'none')[];
     posturalProblems: PosturalProblem[];
-    acquisitionSource?: AcquisitionSource;
 
     // Legacy/Service compatibility fields (kept for easier integration with existing services)
     objective: string | null; // Primary objective mapped for internal logic

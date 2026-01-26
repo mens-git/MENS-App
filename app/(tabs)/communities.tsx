@@ -1,4 +1,4 @@
-import { Users } from "lucide-react-native";
+import { Globe } from "lucide-react-native";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { StyleSheet, Text, View } from "react-native";
@@ -17,7 +17,8 @@ const CommunitiesScreen: React.FC = () => {
   const { t } = useTranslation();
 
   const handleNotifyMe = () => {
-    showToast.success(t('communities.notify_success'));
+    // You might want to update this translation key later or use a generic one
+    showToast.success("You will be notified when Explore launches!");
   };
 
   return (
@@ -27,19 +28,19 @@ const CommunitiesScreen: React.FC = () => {
         {/* Icon */}
         <AnimatedPopIn delay={0}>
           <View style={styles.iconContainer}>
-            <Users size={60} color={COLORS.primary} strokeWidth={2} />
+            <Globe size={80} color={COLORS.primary} strokeWidth={1.5} />
           </View>
         </AnimatedPopIn>
 
         {/* Main Message */}
         <AnimatedCard delay={100}>
-          <Text style={styles.mainText}>{t('communities.training_message')}</Text>
+          <Text style={styles.mainText}>Explore the Ecosystem</Text>
         </AnimatedCard>
 
         {/* Secondary Message */}
         <AnimatedCard delay={200}>
           <Text style={styles.secondaryText}>
-            {t('communities.coming_soon')}
+            Connect with the community, discover new workouts, and access the MENS Marketplace.
           </Text>
         </AnimatedCard>
 
@@ -47,7 +48,7 @@ const CommunitiesScreen: React.FC = () => {
         <AnimatedSection delay={400}>
           <View style={styles.buttonContainer}>
             <PrimaryButton
-              title={t('communities.notify_me')}
+              title="Notify Me"
               onPress={handleNotifyMe}
             />
           </View>
@@ -72,6 +73,11 @@ const styles = StyleSheet.create({
   },
   iconContainer: {
     marginBottom: 32,
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 0 },
+    shadowOpacity: 0.5,
+    shadowRadius: 20,
+    elevation: 10,
   },
   mainText: {
     fontSize: 28,

@@ -33,7 +33,18 @@ export const CustomSplashScreen: React.FC<CustomSplashScreenProps> = ({
                 // Scale stays normal, moves up and slightly left
                 scale.value = withTiming(1, { duration: 600, easing: Easing.inOut(Easing.ease) });
                 translateY.value = withTiming(-200, { duration: 600, easing: Easing.inOut(Easing.ease) });
-                translateX.value = withTiming(-50, { duration: 600, easing: Easing.inOut(Easing.ease) });
+                translateX.value = withTiming(
+                    -50,
+                    {
+                        duration: 600,
+                        easing: Easing.inOut(Easing.ease),
+                    },
+                    (finished) => {
+                        if (finished && onAnimationComplete) {
+                            runOnJS(onAnimationComplete)();
+                        }
+                    }
+                );
             } else {
                 // Logged In User: Logo shrinks and slides down
                 scale.value = withTiming(0.8, { duration: 400, easing: Easing.inOut(Easing.ease) });

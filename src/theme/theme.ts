@@ -13,10 +13,12 @@ export const COLORS = {
   background: "#050505",
   surface: "#0B0E14",
   card: "#151922",
+  cardGlass: "rgba(21, 25, 34, 0.6)", // Glassmorphism base
   cardAlt: "#1E2430",
 
   // Border / dividers
   border: "#2A303C",
+  borderGlass: "rgba(255, 255, 255, 0.1)", // Glass border
   divider: "#1C212B",
 
   // Text
@@ -73,3 +75,4 @@ export {
   LINE_HEIGHT,
   TYPOGRAPHY
 } from './typography';
+

@@ -1,6 +1,7 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect, useState } from "react";
 import { Alert, ScrollView, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { useKeyboard } from "../../src/context/KeyboardContext";
 import { shouldSuggestProgression } from "../../src/services/logicEngine";
 import { RoutineService } from "../../src/services/routineService";
 import { COLORS } from "../../src/theme/theme"; // Assuming standard theme
@@ -9,12 +10,13 @@ import { Routine, RoutineDay, RoutineExercise } from "../../src/types/routine";
 export default function TrainScreen() {
     const router = useRouter();
     const { routineId, dayIndex } = useLocalSearchParams<{ routineId: string; dayIndex: string }>();
+    const { openKeyboard } = useKeyboard();
 
     const [routine, setRoutine] = useState<Routine | null>(null);
     const [activeDay, setActiveDay] = useState<RoutineDay | null>(null);
     const [currentExerciseIndex, setCurrentExerciseIndex] = useState(0);
     const [completedSets, setCompletedSets] = useState<Record<string, boolean>>({}); // key: exerciseId-setIndex
-    const [inputValues, setInputValues] = useState<Record<string, { weight: string, reps: string }>>({});
+    const [inputValues, setInputValues] = useState<Record<string, { weight: string, reps: string, rpe: number | null }>>({});
 
     useEffect(() => {
         loadRoutine();
@@ -51,11 +53,16 @@ export default function TrainScreen() {
         }
     };
 
-    const handleInputChange = (exerciseId: string, setIndex: number, field: 'weight' | 'reps', value: string) => {
+    const handleInputChange = (exerciseId: string, setIndex: number, field: 'weight' | 'reps' | 'rpe', value: string | number | null) => {
         const key = `${exerciseId}-${setIndex}`;
         setInputValues(prev => ({
             ...prev,
-            [key]: { ...prev[key], [field]: value }
+            [key]: {
+                weight: prev[key]?.weight || "",
+                reps: prev[key]?.reps || "",
+                rpe: prev[key]?.rpe || null,
+                [field]: value
+            }
         }));
     };
 
@@ -92,17 +99,44 @@ export default function TrainScreen() {
 
                             <View style={styles.inputs}>
                                 <Text style={styles.inputLabel}>Kg</Text>
-                                {/* Placeholder for weight input */}
-                                <Text style={[styles.inputValue, { marginRight: 15 }]}>--</Text>
-
-                                <Text style={styles.inputLabel}>Reps</Text>
-                                {/* Simplified input simulation */}
                                 <TouchableOpacity
                                     style={styles.inputBox}
                                     onPress={() => {
-                                        // Simulate input for demo
-                                        const val = isCompleted ? inputValues[`${currentExercise.id}-${index}`]?.reps : targetMax.toString();
-                                        handleInputChange(currentExercise.id, index, 'reps', val);
+                                        const currentVal = inputValues[`${currentExercise.id}-${index}`]?.weight || "";
+                                        const inputId = `${currentExercise.id}-${index}-weight`;
+                                        openKeyboard(inputId, currentVal, 'weight', (val: string) => {
+                                            handleInputChange(currentExercise.id, index, 'weight', val);
+                                        }, () => {
+                                            // onNext: Open Reps
+                                            const repsVal = inputValues[`${currentExercise.id}-${index}`]?.reps || (set.targetReps || currentExercise.reps || "0");
+                                            // Strip range if present for initial value? rough logic
+                                            const initialReps = repsVal.includes('-') ? repsVal.split('-')[1] : repsVal;
+
+                                            // Open Reps Keyboard immediately
+                                            setTimeout(() => {
+                                                openKeyboard(`${currentExercise.id}-${index}-reps`, initialReps, 'reps', (v: string, r: number | null) => {
+                                                    handleInputChange(currentExercise.id, index, 'reps', v);
+                                                    handleInputChange(currentExercise.id, index, 'rpe', r);
+                                                });
+                                            }, 50);
+                                        });
+                                    }}
+                                >
+                                    <Text style={styles.inputValue}>
+                                        {inputValues[`${currentExercise.id}-${index}`]?.weight || "--"}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <Text style={[styles.inputLabel, { marginLeft: 15 }]}>Reps</Text>
+                                <TouchableOpacity
+                                    style={styles.inputBox}
+                                    onPress={() => {
+                                        const currentVal = inputValues[`${currentExercise.id}-${index}`]?.reps || "";
+                                        const inputId = `${currentExercise.id}-${index}-reps`;
+                                        openKeyboard(inputId, currentVal, 'reps', (val: string, rpe: number | null) => {
+                                            handleInputChange(currentExercise.id, index, 'reps', val);
+                                            handleInputChange(currentExercise.id, index, 'rpe', rpe);
+                                        });
                                     }}
                                 >
                                     <Text style={styles.inputValue}>

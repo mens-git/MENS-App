@@ -13,7 +13,10 @@ import {
     View
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { EXERCISE_CATALOG } from "../../data/exerciseCatalog";
+import { MUSCLE_CATEGORIES } from "../../constants/muscles";
+import { useAuth } from "../../context/AuthContext"; // To get user profile
+import { MASTER_EXERCISES } from "../../data/exercises"; // New Data Source
+import { BiomechanicsProcessor } from "../../engine"; // The Brain
 import { COLORS } from "../../theme/theme";
 import { BodyPartSlug } from "../../types/bodyParts";
 import { CatalogExercise } from "../../types/exercise";
@@ -31,10 +34,6 @@ interface ExercisePickerModalProps {
     multiSelect?: boolean;
 }
 
-import { MUSCLE_CATEGORIES } from "../../constants/muscles";
-
-// Muscle filter categories organized by body zone
-
 const getEquipmentIcon = (equipment: string) => {
     switch (equipment) {
         case 'cardio':
@@ -43,6 +42,9 @@ const getEquipmentIcon = (equipment: string) => {
             return Dumbbell;
     }
 };
+
+import { doc, getDoc } from "firebase/firestore"; // Importacion necesaria
+import { db } from "../../services/firebaseConfig"; // Importacion necesaria
 
 const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
     visible,
@@ -56,9 +58,37 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
 }) => {
     const insets = useSafeAreaInsets();
     const { t } = useTranslation();
+    const { user } = useAuth(); // Change: get user, not userProfile
+    const [userProfile, setUserProfile] = useState<any>(null); // Local state for profile
+
     const [searchQuery, setSearchQuery] = useState("");
     const [selectedMuscle, setSelectedMuscle] = useState<BodyPartSlug | null>(null);
     const [selectedExercises, setSelectedExercises] = useState<Set<string>>(new Set());
+
+    // Load User Profile for Biometrics
+    React.useEffect(() => {
+        const loadProfile = async () => {
+            if (user) {
+                console.log("⚡ [ExercisePickerModal] Loading profile for UID:", user.uid);
+                try {
+                    const userDoc = await getDoc(doc(db, "users", user.uid));
+                    if (userDoc.exists()) {
+                        const data = userDoc.data();
+                        // Removing strict weight requirement - the engine can work with age/experience only too
+                        setUserProfile(data);
+                        console.log("⚡ [ExercisePickerModal] Profile Loaded successfully:", data.nickname || data.email);
+                    } else {
+                        console.warn("⚡ [ExercisePickerModal] No Firestore document for user", user.uid);
+                    }
+                } catch (e) {
+                    console.error("⚡ [ExercisePickerModal] Error loading profile", e);
+                }
+            } else {
+                console.log("⚡ [ExercisePickerModal] No user found in AuthContext");
+            }
+        };
+        loadProfile();
+    }, [user]);
 
     // Reset state when modal opens/closes
     React.useEffect(() => {
@@ -70,13 +100,21 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
         }
     }, [visible, recommendedExercises]);
 
+    // Debug logs
+    React.useEffect(() => {
+        console.log("⚡ [ExercisePickerModal] Mounted v2.3");
+        console.log("⚡ [ExercisePickerModal] Master Exercises Count:", MASTER_EXERCISES.length);
+        console.log("⚡ [ExercisePickerModal] User Profile Present:", !!userProfile);
+    }, [userProfile]);
+
     const handleMuscleSelect = (muscle: BodyPartSlug) => {
         setSelectedMuscle(prev => prev === muscle ? null : muscle);
     };
 
     // Filter exercises based on selected muscle
     const filteredByCategory = useMemo(() => {
-        const fullCatalog = [...customExercises, ...EXERCISE_CATALOG];
+        // Use MASTER_EXERCISES for scientific data, fall back to EXERCISE_CATALOG for legacy checks if needed
+        const fullCatalog = [...customExercises, ...MASTER_EXERCISES];
 
         // If we have recommendations and no manual filters, show recommendations
         if (recommendedExercises && recommendedExercises.length > 0 && !selectedMuscle) {
@@ -88,18 +126,23 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
             return fullCatalog;
         }
 
-        // Filter by selected muscle
-        return fullCatalog.filter(ex =>
-            ex.primaryMuscles.includes(selectedMuscle)
-        );
+        // Filter by selected muscle. Note: MASTER_EXERCISES uses 'bodyPart' (English), need to map or check logic.
+        return fullCatalog.filter(ex => {
+            const e = ex as any;
+            return (e.primaryMuscles && e.primaryMuscles.includes(selectedMuscle)) ||
+                (e.bodyPart && e.bodyPart.toLowerCase().includes(selectedMuscle));
+        });
     }, [selectedMuscle, recommendedExercises, customExercises]);
 
     // Further filter by search query
     const filteredExercises = useMemo(() => {
-        const withTranslations = filteredByCategory.map(ex => ({
-            ...ex,
-            displayName: ex.id.startsWith('custom_') ? ex.nameKey : t(`exercises.${ex.id}`)
-        }));
+        const withTranslations = filteredByCategory.map(ex => {
+            const e = ex as any;
+            return {
+                ...ex,
+                displayName: ex.id.startsWith('custom_') ? e.nameKey : (e.name?.es || t(`exercises.${ex.id}`))
+            };
+        });
 
         if (!searchQuery) return withTranslations;
 
@@ -109,7 +152,7 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
         );
     }, [searchQuery, filteredByCategory, t]);
 
-    const toggleSelection = (exercise: CatalogExercise, name: string) => {
+    const toggleSelection = (exercise: any, name: string) => {
         if (!multiSelect) {
             // Immediate selection for single mode
             onSelect([{ exercise, translatedName: name }]);
@@ -126,21 +169,66 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
     };
 
     const handleConfirmSelection = () => {
-        const selectedList = [...customExercises, ...EXERCISE_CATALOG]
+        const selectedList = filteredExercises
             .filter(ex => selectedExercises.has(ex.id))
             .map(ex => ({
-                exercise: ex,
-                translatedName: ex.id.startsWith('custom_') ? ex.nameKey : t(`exercises.${ex.id}`)
+                exercise: ex as any,
+                translatedName: ex.displayName
             }));
 
         onSelect(selectedList);
     };
 
-    const renderItem = ({ item }: { item: CatalogExercise & { displayName: string } }) => {
-        const Icon = getEquipmentIcon(item.equipment);
-        const subtitle = `${t(`equipment.${item.equipment}`)} • ${t(`mechanic.${item.mechanic}`)}`;
+    const renderItem = ({ item }: { item: any }) => {
+        // Safe access to equipment
+        const equipment = Array.isArray(item.equipment) ? item.equipment[0] : item.equipment;
+        const Icon = getEquipmentIcon(equipment);
+
+        // Fallback for mechanics (old vs new schema)
+        const mech = item.mechanics || item.mechanic || 'compound';
+        const subtitle = `${equipment} • ${mech}`;
         const isCustom = item.id.startsWith('custom_');
         const isSelected = selectedExercises.has(item.id);
+
+        // LIVE CALCULATION: MENS Personal Load (MPL)
+        let mplBadge = null;
+        if (!isCustom && userProfile && item.jointCount !== undefined) {
+            const mpl = BiomechanicsProcessor.calculatePersonalLoad(item, userProfile);
+            let badgeColor = COLORS.success;
+            let badgeText = "OPTIMAL";
+
+            if (mpl > 12) {
+                badgeColor = COLORS.error;
+                badgeText = "HIGH LOAD";
+            } else if (mpl > 8) {
+                badgeColor = COLORS.warning;
+                badgeText = "INTENSE";
+            } else if (mpl < 4) {
+                badgeColor = COLORS.textSecondary; // Greyish for light
+                badgeText = "LIGHT";
+            }
+
+            mplBadge = (
+                <View style={{
+                    backgroundColor: badgeColor + '15',
+                    paddingHorizontal: 8,
+                    paddingVertical: 2,
+                    borderRadius: 6,
+                    marginLeft: 8,
+                    borderWidth: 1,
+                    borderColor: badgeColor + '40'
+                }}>
+                    <Text style={{ color: badgeColor, fontSize: 10, fontWeight: '800', letterSpacing: 0.5 }}>{badgeText}</Text>
+                </View>
+            );
+        } else if (!isCustom && !userProfile) {
+            // Engine loading indicator (discrete)
+            mplBadge = (
+                <View style={{ backgroundColor: COLORS.surface, paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginLeft: 8 }}>
+                    <Text style={{ color: COLORS.textTertiary, fontSize: 8, fontWeight: '600' }}>CALIBRATING...</Text>
+                </View>
+            );
+        }
 
         return (
             <TouchableOpacity
@@ -158,6 +246,7 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
                                 <Text style={styles.customBadgeText}>Mío</Text>
                             </View>
                         )}
+                        {mplBadge}
                     </View>
                     <Text style={styles.exerciseSubtitle}>{subtitle}</Text>
                 </View>
@@ -186,7 +275,7 @@ const ExercisePickerModalContent: React.FC<ExercisePickerModalProps> = ({
         <View style={[styles.container, { paddingTop: Platform.OS === 'android' ? insets.top : 0 }]}>
             {/* Header */}
             <View style={styles.header}>
-                <Text style={styles.title}>{t('exercise_picker.title')}</Text>
+                <Text style={styles.title}>{t('exercise_picker.title')} (v2.3)</Text>
                 <TouchableOpacity onPress={onClose} style={styles.closeButton}>
                     <X color={COLORS.textPrimary} size={24} />
                 </TouchableOpacity>

@@ -1,51 +1,39 @@
+
 import Toast from 'react-native-toast-message';
 
+type ToastType = 'success' | 'error' | 'info' | 'warning';
+
 /**
- * Utility functions for showing toast notifications throughout the app
+ * Intelligent Toast Helper
+ * Automatically calculates the optimal display duration based on text length.
  */
+const showSmartToast = (type: ToastType, title: string, message?: string) => {
+    const fullText = `${title} ${message || ''}`;
+    const wordCount = fullText.split(/\s+/).length;
 
+    // Calculation logic
+    const baseTime = 1500;
+    const timePerWord = 300;
+
+    // Bounds: Min 2.5s, Max 6s
+    let duration = Math.min(Math.max(baseTime + (wordCount * timePerWord), 2500), 6000);
+
+    Toast.show({
+        type: type,
+        text1: title,
+        text2: message,
+        visibilityTime: duration,
+        autoHide: true,
+        topOffset: 60,
+    });
+};
+
+// Export an object compatible with previous usage (showToast.success, etc.)
 export const showToast = {
-    success: (message: string, title?: string) => {
-        Toast.show({
-            type: 'success',
-            text1: title || '¡Éxito!',
-            text2: message,
-            position: 'top',
-            visibilityTime: 3000,
-            topOffset: 60,
-        });
-    },
-
-    error: (message: string, title?: string) => {
-        Toast.show({
-            type: 'error',
-            text1: title || 'Error',
-            text2: message,
-            position: 'top',
-            visibilityTime: 4000,
-            topOffset: 60,
-        });
-    },
-
-    info: (message: string, title?: string) => {
-        Toast.show({
-            type: 'info',
-            text1: title || 'Info',
-            text2: message,
-            position: 'top',
-            visibilityTime: 3000,
-            topOffset: 60,
-        });
-    },
-
-    warning: (message: string, title?: string) => {
-        Toast.show({
-            type: 'info', // react-native-toast-message doesn't have warning by default
-            text1: title || 'Atención',
-            text2: message,
-            position: 'top',
-            visibilityTime: 3500,
-            topOffset: 60,
-        });
-    },
+    success: (title: string, message?: string) => showSmartToast('success', title, message),
+    error: (title: string, message?: string) => showSmartToast('error', title, message),
+    info: (title: string, message?: string) => showSmartToast('info', title, message),
+    warning: (title: string, message?: string) => showSmartToast('warning', title, message),
+    // Fallback for direct usage just in case: showToast('type', ...) would fail with this object structure, 
+    // but TS would complain anyway. This restores the method calls.
 };

@@ -47,9 +47,13 @@ const ProfileScreen: React.FC = () => {
       const user = auth.currentUser;
       if (!user) return null;
       const userDoc = await getDoc(doc(db, 'users', user.uid));
-      return userDoc.exists() ? (userDoc.data() as UserData) : null;
+      if (!userDoc.exists()) return null;
+      const data = userDoc.data() as UserData;
+      console.log('[Profile] Loaded user data:', data); // Debug log
+      return data;
     },
     enabled: !!auth.currentUser,
+    staleTime: 0, // Always fetch fresh data
     initialData: auth.currentUser?.uid === 'guest' ? null : undefined,
   });
 
@@ -65,7 +69,9 @@ const ProfileScreen: React.FC = () => {
     }
   };
 
-  const displayName = userData?.displayName || auth.currentUser?.email?.split('@')[0] || 'Usuario';
+  const displayName = userData?.displayName && userData.displayName.trim() !== ''
+    ? userData.displayName
+    : (auth.currentUser?.displayName || auth.currentUser?.email?.split('@')[0] || 'Usuario');
   const username = userData?.username || '';
 
   // Mock achievements data

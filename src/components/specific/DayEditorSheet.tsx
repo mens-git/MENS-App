@@ -86,7 +86,9 @@ export const DayEditorSheet: React.FC<DayEditorSheetProps> = ({
         const newExercises = exercises.map(({ exercise, translatedName }, index) => {
             const newEx = createEmptyExercise(editedDay.exercises.length + index);
             newEx.exerciseId = exercise.id;
-            newEx.targetZone = exercise.primaryMuscles[0];
+            // Support both old Schema (primaryMuscles) and new Schema (bodyPart)
+            // @ts-ignore
+            newEx.targetZone = exercise.bodyPart || exercise.primaryMuscles?.[0] || 'Chest';
             newEx.name = translatedName;
             return newEx;
         });

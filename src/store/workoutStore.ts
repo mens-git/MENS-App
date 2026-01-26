@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 import { storage } from '../storage/mmkv';
-import { Routine, RoutineExercise } from '../types/routine';
+import { Routine, RoutineExercise, SetType } from '../types/routine';
 import { WorkoutSetLog } from '../types/workout';
 
 // Define the shape of the Active Workout State
@@ -10,8 +10,12 @@ interface ActiveWorkoutState {
     dayIndex: number;
     startTime: number;
     logs: Record<string, WorkoutSetLog[]>; // exerciseId -> sets
-    completedSets: Record<string, boolean>; // "exerciseId-setIndex" -> true (Using Record for JSON compatibility)
+    completedSets: Record<string, boolean>; // "exerciseId-setIndex" -> true
+    exerciseStates: Record<string, { isRangeMode: boolean }>; // UI state persistence (e.g. range mode)
     isMinimized: boolean;
+    isPaused: boolean; // NEW
+    accumulatedTime: number; // NEW: seconds accumulated before current pause/segment
+    rpeEnabled: boolean; // NEW: Global toggle for RPE tracking
 }
 
 interface WorkoutStore {
@@ -22,7 +26,9 @@ interface WorkoutStore {
     cancelWorkout: () => void;
     finishWorkout: () => void;
 
-    logSet: (exerciseId: string, setIndex: number, field: "weight" | "reps", value: number) => void;
+    logSet: (exerciseId: string, setIndex: number, field: "weight" | "reps" | "repsTop" | "rpe", value: number | undefined | null) => void;
+    updateSetType: (exerciseId: string, setIndex: number, type: SetType) => void;
+    toggleExerciseRangeMode: (exerciseId: string) => void; // NEW ACTION
     toggleSetComplete: (exerciseId: string, setIndex: number) => void;
     addSet: (exerciseId: string) => void;
     removeSet: (exerciseId: string, setIndex: number) => void;
@@ -33,6 +39,9 @@ interface WorkoutStore {
     removeExerciseFromSession: (exerciseId: string) => void;
 
     setIsMinimized: (minimized: boolean) => void;
+    pauseWorkout: () => void; // NEW
+    resumeWorkout: () => void; // NEW
+    toggleRpeEnabled: () => void; // NEW
 
     // Recovery Action (optional, mostly handled by persist)
     reset: () => void;
@@ -49,11 +58,26 @@ export const useWorkoutStore = create<WorkoutStore>()(
 
                 if (day) {
                     day.exercises.forEach(ex => {
-                        initialLogs[ex.id] = ex.sets.map((set) => ({
-                            setIndex: set.setIndex,
-                            weight: set.targetWeight || 0,
-                            reps: set.targetReps || 0,
-                        }));
+                        initialLogs[ex.id] = ex.sets.map((set) => {
+                            const tr = set.targetReps || "";
+                            let r = 0;
+                            let rt: number | undefined;
+                            if (tr.includes('-')) {
+                                const parts = tr.split('-');
+                                r = parseFloat(parts[0]) || 0;
+                                rt = parseFloat(parts[1]);
+                            } else {
+                                r = parseFloat(tr) || 0;
+                            }
+
+                            return {
+                                setIndex: set.setIndex,
+                                weight: 0, // Start empty (user sees placeholder)
+                                reps: 0,   // Start empty (user sees placeholder)
+                                repsTop: undefined,
+                                type: set.type || 'normal',
+                            };
+                        });
                     });
                 }
 
@@ -64,7 +88,11 @@ export const useWorkoutStore = create<WorkoutStore>()(
                         startTime: Date.now(),
                         logs: initialLogs,
                         completedSets: {},
+                        exerciseStates: {}, // Init empty
                         isMinimized: false,
+                        isPaused: false,
+                        accumulatedTime: 0,
+                        rpeEnabled: false,
                     }
                 });
             },
@@ -83,6 +111,35 @@ export const useWorkoutStore = create<WorkoutStore>()(
             },
             finishWorkout: () => set({ activeWorkout: null }),
             reset: () => set({ activeWorkout: null }),
+
+            pauseWorkout: () => {
+                set((state) => {
+                    if (!state.activeWorkout || state.activeWorkout.isPaused) return state;
+                    const now = Date.now();
+                    const currentSegmentDuration = Math.floor((now - state.activeWorkout.startTime) / 1000); // seconds
+                    return {
+                        activeWorkout: {
+                            ...state.activeWorkout,
+                            isPaused: true,
+                            accumulatedTime: state.activeWorkout.accumulatedTime + currentSegmentDuration,
+                            startTime: 0 // Invalidate start time while paused
+                        }
+                    };
+                });
+            },
+
+            resumeWorkout: () => {
+                set((state) => {
+                    if (!state.activeWorkout || !state.activeWorkout.isPaused) return state;
+                    return {
+                        activeWorkout: {
+                            ...state.activeWorkout,
+                            isPaused: false,
+                            startTime: Date.now() // Start new segment from NOW
+                        }
+                    };
+                });
+            },
 
             logSet: (exerciseId, setIndex, field, value) => {
                 set((state) => {
@@ -103,6 +160,61 @@ export const useWorkoutStore = create<WorkoutStore>()(
                             logs: {
                                 ...state.activeWorkout.logs,
                                 [exerciseId]: newSets
+                            }
+                        }
+                    };
+                });
+            },
+
+            updateSetType: (exerciseId, setIndex, type) => {
+                set((state) => {
+                    if (!state.activeWorkout) return state;
+
+                    const currentSets = state.activeWorkout.logs[exerciseId] || [];
+                    const setLoc = currentSets.findIndex(s => s.setIndex === setIndex);
+
+                    if (setLoc === -1) return state;
+
+                    const newSets = [...currentSets];
+                    newSets[setLoc] = { ...newSets[setLoc], type };
+
+                    // SORTING LOGIC: Warmup first, then Normal. Stable sort by setIndex.
+                    newSets.sort((a, b) => {
+                        const typeScore = (type: string | undefined) => type === 'warmup' ? 0 : 1;
+                        const scoreA = typeScore(a.type);
+                        const scoreB = typeScore(b.type);
+
+                        if (scoreA !== scoreB) return scoreA - scoreB;
+                        return a.setIndex - b.setIndex;
+                    });
+
+                    return {
+                        activeWorkout: {
+                            ...state.activeWorkout,
+                            logs: {
+                                ...state.activeWorkout.logs,
+                                [exerciseId]: newSets
+                            }
+                        }
+                    };
+                });
+            },
+
+            toggleExerciseRangeMode: (exerciseId) => {
+                set((state) => {
+                    if (!state.activeWorkout) return state;
+                    const resultState = state.activeWorkout.exerciseStates || {}; // Safety check
+                    const currentExerciseState = resultState[exerciseId] || { isRangeMode: false };
+
+                    return {
+                        activeWorkout: {
+                            ...state.activeWorkout,
+                            exerciseStates: {
+                                ...resultState,
+                                [exerciseId]: {
+                                    ...currentExerciseState,
+                                    isRangeMode: !currentExerciseState.isRangeMode
+                                }
                             }
                         }
                     };
@@ -140,12 +252,24 @@ export const useWorkoutStore = create<WorkoutStore>()(
                         ? Math.max(...currentSets.map(s => s.setIndex)) + 1
                         : 1;
 
+                    // New sets are 'normal' by default. We append them, but to be safe we sort.
+                    // Usually appending a 'normal' set to a list that is already [Warmups, Normals] maintains order.
+                    const newSet = { setIndex: nextIndex, weight: 0, reps: 0, type: 'normal' as const };
+                    const newSets = [...currentSets, newSet];
+
+                    // Re-sort just in case
+                    newSets.sort((a, b) => {
+                        const typeScore = (type: string | undefined) => type === 'warmup' ? 0 : 1;
+                        if (typeScore(a.type) !== typeScore(b.type)) return typeScore(a.type) - typeScore(b.type);
+                        return a.setIndex - b.setIndex;
+                    });
+
                     return {
                         activeWorkout: {
                             ...state.activeWorkout,
                             logs: {
                                 ...state.activeWorkout.logs,
-                                [exerciseId]: [...currentSets, { setIndex: nextIndex, weight: 0, reps: 0 }]
+                                [exerciseId]: newSets
                             }
                         }
                     };
@@ -273,11 +397,26 @@ export const useWorkoutStore = create<WorkoutStore>()(
                     days[dayIndexInRoutine] = updatedDay;
                     updatedRoutine.days = days;
 
-                    const initialLogs = exercise.sets.map((set) => ({
-                        setIndex: set.setIndex,
-                        weight: set.targetWeight || 0,
-                        reps: set.targetReps || 0,
-                    }));
+                    const initialLogs = exercise.sets.map((set) => {
+                        const tr = set.targetReps || "";
+                        let r = 0;
+                        let rt: number | undefined;
+                        if (tr.includes('-')) {
+                            const parts = tr.split('-');
+                            r = parseFloat(parts[0]) || 0;
+                            rt = parseFloat(parts[1]);
+                        } else {
+                            r = parseFloat(tr) || 0;
+                        }
+
+                        return {
+                            setIndex: set.setIndex,
+                            weight: set.targetWeight || 0,
+                            reps: r,
+                            repsTop: rt,
+                            type: set.type || 'normal',
+                        };
+                    });
 
                     return {
                         activeWorkout: {
@@ -335,6 +474,18 @@ export const useWorkoutStore = create<WorkoutStore>()(
                         activeWorkout: {
                             ...state.activeWorkout,
                             isMinimized: minimized
+                        }
+                    };
+                });
+            },
+
+            toggleRpeEnabled: () => {
+                set((state) => {
+                    if (!state.activeWorkout) return state;
+                    return {
+                        activeWorkout: {
+                            ...state.activeWorkout,
+                            rpeEnabled: !state.activeWorkout.rpeEnabled
                         }
                     };
                 });

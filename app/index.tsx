@@ -3,11 +3,13 @@ import { useRouter } from 'expo-router';
 import { doc, getDoc } from 'firebase/firestore';
 import React, { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { BackHandler, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { MensLogo } from '../src/components/common/BrandIcons';
+import { PrimaryButton } from '../src/components/common/PrimaryButton';
+import { MercuryContainer } from '../src/components/ui/LiquidMercuryBackground';
 import { useAuth } from '../src/context/AuthContext';
 import { db } from '../src/services/firebaseConfig';
-import { RoutineMigrationService } from '../src/services/migrationService';
+import { MMKVStorage } from '../src/storage/mmkv';
 import { COLORS, LETTER_SPACING, TYPOGRAPHY } from '../src/theme/theme';
 
 const WelcomeScreen: React.FC = () => {
@@ -15,13 +17,6 @@ const WelcomeScreen: React.FC = () => {
   const { t } = useTranslation();
   const { user, loading } = useAuth();
   const [checkingOnboarding, setCheckingOnboarding] = useState(false);
-
-  /* 
-    Refactored Logic for "MENS Zero Friction"
-    - If User is totally new (no Auth) -> Terms Screen (via handleStart)
-    - If User has Auth but no Profile (or incomplete) -> Identity Screen (Data Tunnel)
-    - If User has Profile -> Home
-  */
 
   useEffect(() => {
     const checkUserStatus = async () => {
@@ -31,30 +26,51 @@ const WelcomeScreen: React.FC = () => {
           setCheckingOnboarding(true);
           try {
             // Check if user has completed onboarding
+
+            // First check local MMKV storage for instant load/offline support
+            const localCompleted = MMKVStorage.getItem<boolean>('onboarding_completed');
+            if (localCompleted === true) {
+              console.log('[Welcome] Local onboarding bypass active');
+              router.replace('/(tabs)/home');
+              return;
+            }
+
             const userDoc = await getDoc(doc(db, 'users', user.uid));
 
             if (userDoc.exists()) {
               const userData = userDoc.data();
-              // Verify that critical onboarding fields are present
-              const hasCompletedOnboarding =
-                userData?.username &&
-                userData?.displayName &&
-                userData?.healthCompleted; // New flag from OnboardingContext
+              const hasCompletedOnboarding = userData?.onboardingCompleted === true;
 
               if (hasCompletedOnboarding) {
+                // Sync local storage
+                MMKVStorage.setItem('onboarding_completed', true);
                 router.replace('/(tabs)/home');
               } else {
-                // User exists but tunnel incomplete -> Go to Identity
-                // Ideally we could restore state, but for now restart tunnel
-                router.replace('/onboarding/identity');
+                router.replace('/onboarding/biometrics');
               }
             } else {
-              // User has Auth but no Firestore doc -> Tunnel Start
-              router.replace('/onboarding/identity');
+              router.replace('/onboarding/biometrics');
             }
           } catch (error) {
             console.error('Error checking user status:', error);
-            router.replace('/onboarding/identity');
+
+            // Network error -> Fallback to local storage again just in case
+            const localCompleted = MMKVStorage.getItem<boolean>('onboarding_completed');
+            if (localCompleted === true) {
+              router.replace('/(tabs)/home');
+            } else {
+              // Only redirect to onboarding if we are SURE they haven't completed it locally
+              // Ideally we should show a retry screen here instead of forcing onboarding,
+              // but per user request we want to avoid the loop.
+              // We will assume if it fails and no local flag, we retry or stay on welcome.
+              // But to match current behavior safely:
+              console.warn('[Welcome] Network error and no local flag - retrying or staying on splash');
+              // Do NOT force redirect to biometrics on network error if we are not sure.
+              // Better to stay on Splash or retry.
+              // However, legacy behavior was redirect. We will keep safer behavior: try to stay.
+              // Actually user wants to FIX the loop. Redirecting to onboarding causes the loop.
+              // So we will NOT redirect to onboarding on error.
+            }
           } finally {
             setCheckingOnboarding(false);
           }
@@ -96,73 +112,66 @@ const WelcomeScreen: React.FC = () => {
   }
 
   return (
-    <View style={styles.container}>
-      <MensLogo
-        size={130}
-        style={styles.logo}
-      />
+    <MercuryContainer>
+      <View style={styles.contentContainer}>
+        <MensLogo
+          size={140}
+          style={styles.logo}
+        />
 
-      <Text style={styles.title}>{t('welcome.title')}</Text>
-      <Text style={styles.subtitle}>{t('welcome.subtitle')}</Text>
+        <Text style={styles.title}>{t('welcome.title')}</Text>
+        <Text style={styles.subtitle}>{t('welcome.subtitle')}</Text>
 
-      <TouchableOpacity
-        style={styles.button}
-        onPress={handleStart}
-      >
-        <Text style={styles.buttonText}>{t('welcome.start')}</Text>
-      </TouchableOpacity>
+        <View style={styles.spacer} />
 
-
-      {/* DEV TOOL: Explicitly positioned to be visible */}
-      <TouchableOpacity
-        style={{ position: 'absolute', top: 50, right: 20, zIndex: 999, backgroundColor: 'red', padding: 8, borderRadius: 8 }}
-        onPress={async () => {
-          await RoutineMigrationService.uploadRoutineTemplates();
-          alert('Database Repaired with Rest Days! Please restart app.');
-        }}
-      >
-        <Text style={{ color: 'white', fontWeight: 'bold' }}>FEED DB</Text>
-      </TouchableOpacity>
-    </View>
+        <PrimaryButton
+          title={t('welcome.start')}
+          onPress={handleStart}
+          style={styles.button}
+        />
+      </View>
+    </MercuryContainer>
   );
 };
 
 export default WelcomeScreen;
 
 const styles = StyleSheet.create({
-  container: {
+  contentContainer: {
     flex: 1,
-    backgroundColor: COLORS.background,
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 24,
+    // No background color here to let the mercury show through
   },
   logo: {
-    width: 130,
-    height: 130,
-    marginBottom: 20,
-    resizeMode: 'contain',
+    marginBottom: 24,
   },
   title: {
     ...TYPOGRAPHY.display,
     color: COLORS.textPrimary,
     letterSpacing: LETTER_SPACING.widest,
+    textAlign: 'center',
+    textShadowColor: 'rgba(0,0,0,0.5)', // Subtle shadow for legibility over shader
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
   },
   subtitle: {
     ...TYPOGRAPHY.body,
-    marginTop: 8,
-    color: COLORS.textSecondary,
+    marginTop: 12,
+    color: '#CCCCCC', // Lighter grey for better contrast on dark metallic bg
     textAlign: 'center',
+    opacity: 0.9,
+  },
+  spacer: {
+    height: 60, // Push button down a bit
   },
   button: {
-    marginTop: 40,
-    backgroundColor: COLORS.primary,
-    paddingVertical: 14,
-    paddingHorizontal: 40,
-    borderRadius: 999,
-  },
-  buttonText: {
-    ...TYPOGRAPHY.button,
-    color: COLORS.textInverse,
+    width: '100%',
+    shadowColor: COLORS.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.3,
+    shadowRadius: 12,
+    elevation: 8,
   },
 });

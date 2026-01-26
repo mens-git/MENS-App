@@ -1,12 +1,12 @@
 import { ArrowLeftRight, Check, Dumbbell, Info, Plus, Trash2 } from "lucide-react-native";
-import React, { memo, useCallback } from "react";
+import React, { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+    Keyboard,
     Pressable,
     Animated as RNAnimated,
     StyleSheet,
     Text,
-    TextInput,
     TouchableOpacity,
     View
 } from "react-native";
@@ -15,14 +15,17 @@ import Animated, {
     Easing,
     useAnimatedStyle,
     useSharedValue,
+    withRepeat,
     withTiming
 } from "react-native-reanimated";
+import { useKeyboard } from "../../context/KeyboardContext";
 import { useWorkoutStore } from "../../store/workoutStore";
 import { COLORS } from "../../theme/theme";
-import { RoutineExercise } from "../../types/routine";
+import { RoutineExercise, SetType } from "../../types/routine";
 import { MensHaptics } from '../../utils/haptics';
 import { showToast } from "../../utils/toast";
 import { translateIfKey } from "../../utils/translationHelpers";
+import { SetTypePicker } from "./SetTypePicker";
 
 
 interface WorkoutExerciseCardProps {
@@ -47,53 +50,142 @@ const FOOTER_H = 76;
 const IsolatedInput = memo(({
     initialValue,
     onChange,
+    onRpeChange,
     placeholder,
+    testID,
     isCompleted,
-    testID
+    suffix,
+    keyboardType = 'weight',
+    onNext
 }: {
     initialValue: number;
     onChange: (val: number) => void;
+    onRpeChange?: (val: number) => void;
     placeholder: string;
     isCompleted: boolean;
     testID?: string;
+    suffix?: string;
+    keyboardType?: 'weight' | 'reps';
+    onNext?: () => void;
 }) => {
+    const { openKeyboard, activeInputId } = useKeyboard();
     const [localValue, setLocalValue] = React.useState(initialValue > 0 ? initialValue.toString() : "");
+    const [localRpe, setLocalRpe] = React.useState<number | null>(null);
+    const [inputId] = React.useState(() => testID || Math.random().toString());
+
+    // Debounce Ref
+    const debounceTimer = React.useRef<any>(null);
+
+    // Cursor Animation
+    const cursorOpacity = useSharedValue(0);
+    const isActive = activeInputId === inputId;
 
     React.useEffect(() => {
-        const numVal = parseFloat(localValue.replace(',', '.') || '0');
-        if (numVal !== initialValue) {
+        if (isActive) {
+            cursorOpacity.value = withRepeat(
+                withTiming(1, { duration: 500 }),
+                -1,
+                true
+            );
+        } else {
+            cursorOpacity.value = 0;
+        }
+    }, [isActive]);
+
+    const animatedCursorStyle = useAnimatedStyle(() => ({
+        opacity: cursorOpacity.value
+    }));
+
+    React.useEffect(() => {
+        if (!isActive) {
             setLocalValue(initialValue > 0 ? initialValue.toString() : "");
+            if (suffix && suffix.includes('@')) {
+                const rpePart = suffix.split('@')[1];
+                setLocalRpe(parseFloat(rpePart) || null);
+            } else {
+                setLocalRpe(null);
+            }
         }
-    }, [initialValue]);
+    }, [initialValue, isActive, suffix]);
 
-    const handleChangeText = (text: string) => {
-        setLocalValue(text);
+    const handlePress = () => {
+        if (isCompleted) return;
+
+        // Correctly formatted value with @ for the keyboard to parse initially
+        const currentFullValue = localRpe ? `${localValue} @${localRpe}` : localValue;
+
+        openKeyboard(inputId, currentFullValue, keyboardType, (val: string, rpe: number | null) => {
+            // 1. UPDATE UI INSTANTLY (Local State)
+            setLocalValue(val);
+            setLocalRpe(rpe);
+
+            // 2. DEBOUNCE STORE UPDATE
+            // If typing fast, we don't want to hit the store (MMKV + Zustand reducers) every 50ms.
+            if (debounceTimer.current) {
+                clearTimeout(debounceTimer.current);
+            }
+
+            debounceTimer.current = setTimeout(() => {
+                const num = parseFloat(val.replace(',', '.'));
+
+                if (!isNaN(num)) {
+                    onChange(num);
+                } else if (val.trim() === "") {
+                    onChange(0);
+                }
+
+                if (onRpeChange) {
+                    onRpeChange(rpe || 0);
+                }
+            }, 300); // 300ms debounce
+        }, onNext);
     };
 
-    const handleEndEditing = () => {
-        const num = parseFloat(localValue.replace(',', '.'));
-        if (!isNaN(num)) {
-            onChange(num);
-        } else if (localValue === "" && initialValue !== 0) {
-            onChange(0);
-        }
+    const renderContent = () => {
+        const hasValue = localValue !== "";
+        const rpeToShow = isActive ? localRpe : (suffix && suffix.includes('@') ? suffix.split('@')[1] : null);
+
+        return (
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center' }}>
+                <Text style={{
+                    color: hasValue ? COLORS.textPrimary : COLORS.textTertiary,
+                    fontSize: 16,
+                    fontWeight: "600",
+                    textAlign: 'center'
+                }}>
+                    {localValue || placeholder}
+                </Text>
+
+                {isActive && (
+                    <Animated.View style={[{ width: 2, height: 20, backgroundColor: COLORS.primary, marginLeft: 2 }, animatedCursorStyle]} />
+                )}
+
+                {rpeToShow && (
+                    <View style={styles.rpeBadgeSmall}>
+                        <Text style={styles.rpeBadgeTextSmall}>{rpeToShow}</Text>
+                    </View>
+                )}
+            </View>
+        );
     };
+
+    if (isCompleted) {
+        return (
+            <View style={[styles.input, styles.inputCompleted, { flexDirection: 'row', justifyContent: 'center', alignItems: 'center' }]}>
+                {renderContent()}
+            </View>
+        );
+    }
 
     return (
-        <TextInput
+        <TouchableOpacity
             testID={testID}
-            style={[styles.input, isCompleted && styles.inputCompleted]}
-            keyboardType="numeric"
-            value={localValue}
-            onChangeText={handleChangeText}
-            onEndEditing={handleEndEditing}
-            editable={!isCompleted}
-            placeholder={placeholder}
-            placeholderTextColor={COLORS.textTertiary}
-            selectTextOnFocus
-            textContentType="none"
-            autoComplete="off"
-        />
+            style={[styles.input, isActive && { borderColor: COLORS.primary, borderWidth: 1 }]}
+            onPress={handlePress}
+            activeOpacity={1}
+        >
+            {renderContent()}
+        </TouchableOpacity>
     );
 });
 
@@ -107,8 +199,18 @@ const SetRow = memo(({
     lastSet,
     onWeightChange,
     onRepsChange,
+    onRpeChange,
+    onRepsTopChange,
+    isRangeMode,
+    targetReps,
+    targetWeight,
+    type,
     onToggle,
-    onRemove
+    onRemove,
+    onTypePress,
+    isExpanded,
+    isBeingEdited,
+    onNextField
 }: {
     set: any,
     index: number,
@@ -117,8 +219,18 @@ const SetRow = memo(({
     lastSet: any,
     onWeightChange: (val: number) => void,
     onRepsChange: (val: number) => void,
+    onRpeChange: (val: number) => void,
+    onRepsTopChange: (val: number) => void,
+    isRangeMode: boolean,
+    targetReps?: string,
+    targetWeight?: number,
+    type?: SetType,
     onToggle: () => void,
-    onRemove: () => void
+    onRemove: () => void,
+    onTypePress: () => void,
+    isExpanded: boolean,
+    isBeingEdited?: boolean,
+    onNextField?: () => void
 }) => {
     const renderRightActions = (progress: RNAnimated.AnimatedInterpolation<number>) => {
         const scale = progress.interpolate({
@@ -149,6 +261,16 @@ const SetRow = memo(({
         setIsOptimisticCompleted(isCompleted);
     }, [isCompleted]);
 
+    // Calculate smart placeholders based on target
+    const placeholders = React.useMemo(() => {
+        if (!targetReps) return { min: "Min", max: "Max", single: "0" };
+        if (targetReps.includes('-')) {
+            const [min, max] = targetReps.split('-').map(s => s.trim());
+            return { min: min || "Min", max: max || "Max", single: targetReps };
+        }
+        return { min: targetReps, max: "Max", single: targetReps };
+    }, [targetReps]);
+
     const handleToggleInternal = () => {
         MensHaptics.light();
         const nextState = !isOptimisticCompleted;
@@ -166,7 +288,8 @@ const SetRow = memo(({
             rightThreshold={30}
             friction={1.5}
             overshootFriction={8}
-            activeOffsetX={[-15, 15]}
+            activeOffsetX={[-30, 20]} // Improved scroll distinction
+            hitSlop={{ left: -150 }} // Only allow start from right side (approx)
             onSwipeableOpen={(direction) => {
                 if (direction === 'right') {
                     onRemove();
@@ -180,24 +303,89 @@ const SetRow = memo(({
                     isActive && styles.setRowActive,
                     isOptimisticCompleted && styles.setRowCompleted
                 ]}>
-                    <View style={styles.setNumberContainer}><Text style={styles.setNumber}>{index + 1}</Text></View>
-                    <View style={styles.historyContainer}>
+                    <TouchableOpacity
+                        style={[
+                            styles.setNumberContainer,
+                            type === 'warmup' && { backgroundColor: COLORS.accent },
+                            (type === 'left' || type === 'right') && { backgroundColor: COLORS.warning }
+                        ]}
+                        onPress={onTypePress}
+                    >
+                        <Text style={[
+                            styles.setNumber,
+                            (type === 'warmup' || type === 'left' || type === 'right') && { color: COLORS.textInverse, fontWeight: '700' }
+                        ]}>
+                            {(() => {
+                                switch (type) {
+                                    case 'warmup': return 'C';
+                                    case 'left': return 'I';
+                                    case 'right': return 'D';
+                                    default: return index + 1;
+                                }
+                            })()}
+                        </Text>
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                        style={styles.historyContainer}
+                        onPress={() => {
+                            if (lastSet) {
+                                MensHaptics.light();
+                                Keyboard.dismiss(); // Ensure inputs surrender focus so they accept new values
+                                onWeightChange(lastSet.weight);
+                                onRepsChange(lastSet.reps);
+                                if (lastSet.repsTop !== undefined) {
+                                    onRepsTopChange(lastSet.repsTop);
+                                }
+                            }
+                        }}
+                        disabled={!lastSet}
+                    >
                         <Text style={styles.historyText}>{lastSet ? `${lastSet.weight}kg x ${lastSet.reps}` : "-"}</Text>
-                    </View>
-
+                    </TouchableOpacity>
                     <IsolatedInput
+                        testID={`w-${set.setIndex}`}
                         initialValue={set.weight}
                         onChange={onWeightChange}
-                        placeholder="0"
+                        placeholder={targetWeight ? targetWeight.toString() : "0"}
                         isCompleted={isOptimisticCompleted}
+                        onNext={onNextField}
                     />
 
-                    <IsolatedInput
-                        initialValue={set.reps}
-                        onChange={onRepsChange}
-                        placeholder="0"
-                        isCompleted={isOptimisticCompleted}
-                    />
+                    {isRangeMode ? (
+                        <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                            <IsolatedInput
+                                testID={`r1-${set.setIndex}`}
+                                initialValue={set.reps}
+                                onChange={onRepsChange}
+                                onRpeChange={onRpeChange} // Pass it
+                                placeholder={placeholders.min}
+                                isCompleted={isOptimisticCompleted}
+                                keyboardType="reps"
+                            />
+                            <Text style={{ color: COLORS.textTertiary, fontSize: 16 }}>-</Text>
+                            <IsolatedInput
+                                testID={`r2-${set.setIndex}`}
+                                initialValue={set.repsTop || 0}
+                                onChange={onRepsTopChange}
+                                onRpeChange={onRpeChange}
+                                placeholder={placeholders.max}
+                                isCompleted={isOptimisticCompleted}
+                                suffix={set.rpe ? `@${set.rpe}` : undefined}
+                                keyboardType="reps"
+                            />
+                        </View>
+                    ) : (
+                        <IsolatedInput
+                            testID={`r1-${set.setIndex}`}
+                            initialValue={set.reps}
+                            onChange={onRepsChange}
+                            onRpeChange={onRpeChange} // Pass it
+                            placeholder={placeholders.single}
+                            isCompleted={isOptimisticCompleted}
+                            suffix={set.rpe ? `@${set.rpe}` : undefined}
+                            keyboardType="reps"
+                        />
+                    )}
 
                     <Pressable
                         onPress={handleToggleInternal}
@@ -209,19 +397,28 @@ const SetRow = memo(({
                     </Pressable>
                 </View>
             </View>
-        </Swipeable>
+        </Swipeable >
     );
 }, (prev, next) => {
     // Custom equality check for max performance
     return prev.isCompleted === next.isCompleted &&
         prev.set.weight === next.set.weight &&
         prev.set.reps === next.set.reps &&
+        prev.set.repsTop === next.set.repsTop && // Check high range
         prev.set.setIndex === next.set.setIndex &&
-        // Functions usually stable if parent used useCallback correctly, but checking ref equality is cheap
+        prev.isRangeMode === next.isRangeMode && // Check mode
+        prev.targetReps === next.targetReps && // Check target
         prev.onToggle === next.onToggle &&
         prev.onWeightChange === next.onWeightChange &&
         prev.onRepsChange === next.onRepsChange &&
-        prev.onRemove === next.onRemove;
+        prev.onRpeChange === next.onRpeChange &&
+        prev.onRepsTopChange === next.onRepsTopChange &&
+        prev.type === next.type &&
+        prev.onRemove === next.onRemove &&
+        prev.onTypePress === next.onTypePress &&
+        prev.isExpanded === next.isExpanded &&
+        prev.isBeingEdited === next.isBeingEdited &&
+        prev.onNextField === next.onNextField;
 });
 // Stable empty array for selector fallback - MUST be outside component
 const EMPTY_LOGS: any[] = [];
@@ -231,21 +428,35 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
     exercise, isExpanded, onToggleExpand, getLastSessionSet, onReplace, drag, isActive, onComplete
 }) => {
     const { t } = useTranslation();
+    const { openKeyboard } = useKeyboard();
 
-    // Removed deferred rendering logic as we're switching to lighter components
-    // for instant feel.
+    const [hasBeenExpanded, setHasBeenExpanded] = useState(isExpanded);
+    const [showTypePicker, setShowTypePicker] = useState(false);
+    const [selectedSetForType, setSelectedSetForType] = useState<number | null>(null);
 
+    // REPS MODE STATE - Persisted in Store
+    const isRangeMode = useWorkoutStore(s => s.activeWorkout?.exerciseStates?.[exercise.id]?.isRangeMode || false);
+    const toggleExerciseRangeMode = useWorkoutStore(s => s.toggleExerciseRangeMode);
+
+    useEffect(() => {
+        if (isExpanded && !hasBeenExpanded) {
+            setHasBeenExpanded(true);
+        }
+    }, [isExpanded]);
+
+    const shouldRenderContent = isExpanded || hasBeenExpanded;
 
     // Actions
     const addSet = useWorkoutStore(s => s.addSet);
     const logSet = useWorkoutStore(s => s.logSet);
+    const updateSetType = useWorkoutStore(s => s.updateSetType);
     const toggleSetComplete = useWorkoutStore(s => s.toggleSetComplete);
     const removeSet = useWorkoutStore(s => s.removeSet);
 
     // Data Selectors
-    // SURGICAL SELECTOR: Ensure this component ONLY re-renders when keys related to THIS exercise change
-    const logs = useWorkoutStore(s => s.activeWorkout?.logs[exercise.id] || EMPTY_LOGS);
+    const logs = useWorkoutStore(s => s.activeWorkout?.logs?.[exercise.id] || EMPTY_LOGS);
     const completedSets = useWorkoutStore(s => s.activeWorkout?.completedSets || EMPTY_COMPLETED);
+    const rpeEnabled = useWorkoutStore(s => s.activeWorkout?.rpeEnabled);
 
     // Derived State
     const doneCount = React.useMemo(() => {
@@ -255,21 +466,24 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
 
     const isAllCompleted = logs.length > 0 && doneCount === logs.length;
 
-    // Handlers (Stable)
-    // We create a wrapper to avoid creating a new function for every row in every render if possible,
-    // but passing `setIndex` via closure is cleaner in standard React usage.
-    // Given the small number of sets (3-5), inline arrow functions in render or distinct callbacks are fine.
-    // However, to be PURE, we should pass the ID/Index down.
-    // Let's stick to simple inline handlers for `onWeightChange` passed to `SetRow` which invoke these stable methods.
-
+    // Handlers
     const handleAddSet = useCallback(() => {
         addSet(exercise.id);
     }, [addSet, exercise.id]);
 
+    const toggleRangeMode = useCallback(() => {
+        MensHaptics.selection(); // Nice click feedback
+        toggleExerciseRangeMode(exercise.id);
+    }, [toggleExerciseRangeMode, exercise.id]);
+
+    const handleTypeSelect = (type: SetType) => {
+        if (selectedSetForType !== null) {
+            updateSetType(exercise.id, selectedSetForType, type);
+        }
+        setShowTypePicker(false);
+    };
+
     // --- FLUID BEAST 4.0: PRECISE CALCULATED HEIGHT ANIMATION ---
-    // We calculate EXACTLY how tall the content will be.
-    // 64 (Header) + 20 (MarginTop Sets) + 20 (Header Sets) + (N * 50 Row) + 60 (Add Button + Padding)
-    // Adjusting constants to match exact pixel measurements
     const CONTENT_HEADER_H = 40; // Sets header
     const ROW_HEIGHT = 62; // 54 height + 8 margin
     const FOOTER_HEIGHT = 60; // Add button + padding
@@ -282,17 +496,18 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
     const heightProgress = useSharedValue(isExpanded ? 1 : 0);
 
     React.useEffect(() => {
-        heightProgress.value = withTiming(isExpanded ? 1 : 0, {
-            duration: 350, // Slightly slower for elegance
-            easing: Easing.bezier(0.25, 0.1, 0.25, 1) // The "Apple" curve
+        requestAnimationFrame(() => {
+            heightProgress.value = withTiming(isExpanded ? 1 : 0, {
+                duration: 250,
+                easing: Easing.out(Easing.quad)
+            });
         });
     }, [isExpanded]);
 
     const containerStyle = useAnimatedStyle(() => {
-        // PERFORMANCE MODE: Simple conditionals > Heavy Interpolation
         const isOpen = heightProgress.value > 0.05;
 
-        let targetBg = COLORS.background; // OPAQUE to mask swipe actions behind
+        let targetBg = COLORS.background;
         let targetBorder = 'transparent';
         let targetBorderWidth = 0;
 
@@ -318,16 +533,12 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
         };
     }, [isAllCompleted, isActive]);
 
-    // This animates the CONTENT wrapper height, clipping the content cleanly
     const contentStyle = useAnimatedStyle(() => {
         return {
             height: heightProgress.value * calculatedHeight,
-            opacity: heightProgress.value, // Fade in content as it expands
-            transform: [{ translateY: (1 - heightProgress.value) * -20 }] // Subtle slide down
         };
     });
 
-    // We keep the derived callback logic
     const prevDoneCount = React.useRef(doneCount);
     React.useEffect(() => {
         if (isExpanded && logs.length > 0 && doneCount === logs.length) {
@@ -341,14 +552,10 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
         prevDoneCount.current = doneCount;
     }, [isExpanded, logs.length, doneCount, onComplete, exercise.id]);
 
-    // Simple container animation for color/border - SIMPLIFIED for performance
-
 
     return (
         <Animated.View style={[styles.containerBase, containerStyle]}>
             <View style={styles.headerRow}>
-
-
                 <TouchableOpacity
                     onPress={() => {
                         MensHaptics.light();
@@ -361,12 +568,6 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
                 >
                     <Animated.View style={[styles.header]}>
                         <View style={styles.headerLeft}>
-                            {/* Icon Box - Future Photo Place (No Drag here if desired, but user said 'except photo place') 
-                                For now we keep it touchable for expand, but maybe block drag? 
-                                User said: "except place where photo goes". 
-                                Effectively, if we put onLongPress on the PARENT, the child views capture it if they don't handle it.
-                                To BLOCK drag on IconBox, we wrap it in a Touchable without onLongPress or with stopPropagation.
-                            */}
                             <Pressable
                                 style={styles.iconBox}
                                 onPress={() => onToggleExpand(exercise.id)}
@@ -386,7 +587,7 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
                         <View style={styles.headerActions}>
                             <TouchableOpacity
                                 onPress={(e) => { e.stopPropagation(); onReplace(exercise.id); }}
-                                onLongPress={(e) => { e.stopPropagation(); }} // Block Drag
+                                onLongPress={(e) => { e.stopPropagation(); }}
                                 style={styles.actionBtn}
                             >
                                 <ArrowLeftRight size={18} color={COLORS.textSecondary} />
@@ -394,7 +595,7 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
                             {exercise.notes && (
                                 <TouchableOpacity
                                     onPress={(e) => { e.stopPropagation(); showToast.info(exercise.notes || ""); }}
-                                    onLongPress={(e) => { e.stopPropagation(); }} // Block Drag
+                                    onLongPress={(e) => { e.stopPropagation(); }}
                                     style={styles.actionBtn}
                                 >
                                     <Info size={18} color={COLORS.primary} />
@@ -405,68 +606,117 @@ const WorkoutExerciseCardComponent: React.FC<WorkoutExerciseCardProps> = ({
                 </TouchableOpacity>
             </View>
 
-            {/* Content Rendered ALWAYS but Height Animated (State Preservation) */}
             <Animated.View style={[styles.contentWrapper, contentStyle]}>
-                <View style={styles.contentContainer}>
-                    <View style={styles.setsHeader}>
-                        <Text style={[styles.colHeader, { width: 40 }]}>{t('train.set')}</Text>
-                        <Text style={[styles.colHeader, { flex: 1 }]}>{t('train.prev')}</Text>
-                        <Text style={[styles.colHeader, { flex: 1 }]}>{t('train.kg')}</Text>
-                        <Text style={[styles.colHeader, { flex: 1 }]}>{t('train.reps')}</Text>
-                        <View style={{ width: 40 }} />
-                    </View>
+                {shouldRenderContent && (
+                    <View style={styles.contentContainer}>
+                        <View style={styles.setsHeader}>
+                            <Text style={[styles.colHeader, { width: 40 }]}>{t('train.set')}</Text>
+                            <Text style={[styles.colHeader, { flex: 1 }]}>{t('train.prev')}</Text>
+                            <Text style={[styles.colHeader, { flex: 1 }]}>{t('train.kg')}</Text>
 
-                    {/*
-                           Performance Note: Mapping these views is usually fast enough (standard React),
-                           but ensuring 'logs' reference doesn't flap is key.
-                           The selector `s.activeWorkout?.logs[exercise.id]` should be stable if store doesn't change.
-                        */}
-                    {logs.map((set, index) => {
-                        const isSetCompleted = !!completedSets[`${exercise.id}-${set.setIndex}`];
-
-                        return (
-                            <View
-                                key={`${exercise.exerciseId}-${set.setIndex}`}
-                                style={{ marginVertical: 4 }}
+                            <TouchableOpacity
+                                style={{ flex: 1, flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: 4 }}
+                                onPress={toggleRangeMode}
+                                activeOpacity={0.6}
                             >
-                                <SetRow
-                                    set={set}
-                                    index={index}
-                                    isCompleted={isSetCompleted}
-                                    lastSet={getLastSessionSet(exercise.id, set.setIndex)}
-                                    onWeightChange={(val) => logSet(exercise.id, set.setIndex, "weight", val)}
-                                    onRepsChange={(val) => logSet(exercise.id, set.setIndex, "reps", val)}
-                                    onToggle={() => toggleSetComplete(exercise.id, set.setIndex)}
-                                    onRemove={() => {
-                                        MensHaptics.medium();
-                                        removeSet(exercise.id, set.setIndex);
-                                    }}
-                                />
-                            </View>
-                        );
-                    })}
+                                <Text style={[styles.colHeader, { textAlign: 'center' }]}>
+                                    {isRangeMode ? "RANGO" : t('train.reps')}
+                                </Text>
+                                <ArrowLeftRight size={10} color={COLORS.textTertiary} />
+                            </TouchableOpacity>
 
-                    <TouchableOpacity
-                        style={styles.addSetButton}
-                        onPress={handleAddSet}
-                        activeOpacity={0.7}
-                    >
-                        <Plus size={16} color={COLORS.primary} />
-                        <Text style={styles.addSetText}>{t('train.add_set')}</Text>
-                    </TouchableOpacity>
-                </View>
+                            <View style={{ width: 40 }} />
+                        </View>
+
+                        {(() => {
+                            let normalSetCounter = 0;
+                            return logs.map((set, index) => {
+                                const isSetCompleted = !!completedSets[`${exercise.id}-${set.setIndex}`];
+                                const targetSet = exercise.sets.find(s => s.setIndex === set.setIndex);
+                                const currentType = set.type || targetSet?.type || 'normal';
+
+                                let visualIndex = 0;
+                                if (currentType === 'normal') {
+                                    normalSetCounter++;
+                                    visualIndex = normalSetCounter;
+                                } else if (currentType === 'left' || currentType === 'right') {
+                                    visualIndex = 0;
+                                }
+
+                                return (
+                                    <View
+                                        key={`${exercise.exerciseId}-${set.setIndex}`}
+                                        style={{ marginVertical: 4 }}
+                                    >
+                                        <SetRow
+                                            set={set}
+                                            index={visualIndex - 1}
+                                            isCompleted={isSetCompleted}
+                                            isRangeMode={isRangeMode}
+                                            targetReps={targetSet?.targetReps}
+                                            targetWeight={targetSet?.targetWeight}
+                                            type={currentType}
+                                            lastSet={getLastSessionSet(exercise.id, set.setIndex)}
+                                            onWeightChange={(val) => logSet(exercise.id, set.setIndex, "weight", val)}
+                                            onRepsChange={(val) => logSet(exercise.id, set.setIndex, "reps", val)}
+                                            onRpeChange={(val) => logSet(exercise.id, set.setIndex, "rpe", val)}
+                                            onRepsTopChange={(val) => logSet(exercise.id, set.setIndex, "repsTop", val)}
+                                            onToggle={() => {
+                                                toggleSetComplete(exercise.id, set.setIndex);
+                                            }}
+                                            onRemove={() => {
+                                                MensHaptics.medium();
+                                                removeSet(exercise.id, set.setIndex);
+                                            }}
+                                            onTypePress={() => {
+                                                setSelectedSetForType(set.setIndex);
+                                                setShowTypePicker(true);
+                                            }}
+                                            isExpanded={isExpanded}
+                                            isBeingEdited={showTypePicker && selectedSetForType === set.setIndex}
+                                            onNextField={() => {
+                                                // Trigger reps field for the same set index
+                                                const repsId = `r1-${set.setIndex}`;
+                                                const repsVal = set.reps > 0 ? set.reps.toString() : "";
+
+                                                // We use the context's openKeyboard
+                                                openKeyboard(repsId, repsVal, 'reps', (v: string, r: number | null) => {
+                                                    logSet(exercise.id, set.setIndex, "reps", parseFloat(v) || 0);
+                                                    logSet(exercise.id, set.setIndex, "rpe", r);
+                                                });
+                                            }}
+                                        />
+                                    </View>
+                                );
+                            });
+                        })()}
+
+                        <TouchableOpacity
+                            style={styles.addSetButton}
+                            onPress={handleAddSet}
+                            activeOpacity={0.7}
+                        >
+                            <Plus size={16} color={COLORS.primary} />
+                            <Text style={styles.addSetText}>{t('train.add_set')}</Text>
+                        </TouchableOpacity>
+                    </View>
+                )}
             </Animated.View>
+
+            <SetTypePicker
+                visible={showTypePicker}
+                currentType={selectedSetForType !== null ? logs.find(s => s.setIndex === selectedSetForType)?.type || 'normal' : 'normal'}
+                onSelect={handleTypeSelect}
+                onCancel={() => setShowTypePicker(false)}
+            />
         </Animated.View>
     );
 };
 
 const arePropsEqual = (prev: WorkoutExerciseCardProps, next: WorkoutExerciseCardProps) => {
     if (prev.isExpanded !== next.isExpanded) return false;
-    if (prev.isActive !== next.isActive) return false; // Re-render on drag state change
+    if (prev.isActive !== next.isActive) return false;
     if (prev.exercise.id !== next.exercise.id) return false;
-    // We don't check 'logs' or 'completedSets' anymore as they are internal selectors!
-    // This implies that this component ONLY re-renders from Parent if structure changes (id/expanded).
-    // Internal updates come from selectors.
     return true;
 };
 
@@ -477,15 +727,11 @@ const styles = StyleSheet.create({
         width: '100%',
         overflow: 'hidden',
         borderRadius: 24,
-        backgroundColor: 'transparent', // Let animated style handle it
+        backgroundColor: 'transparent',
         marginBottom: 6,
-        borderWidth: 0, // No border by default
+        borderWidth: 0,
         borderColor: 'transparent',
-        // Optional shadow for elevation
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 2 },
-        shadowOpacity: 0.1,
-        shadowRadius: 8,
+        elevation: 0,
     },
     contentWrapper: { width: '100%' },
     contentContainer: { paddingBottom: 16, paddingHorizontal: 24 },
@@ -496,6 +742,8 @@ const styles = StyleSheet.create({
         backgroundColor: COLORS.error,
         justifyContent: 'center',
         alignItems: 'center',
+        borderRadius: 27,
+        marginLeft: 8,
     },
     deleteActionContent: {
         justifyContent: 'center',
@@ -507,7 +755,6 @@ const styles = StyleSheet.create({
         alignItems: "center",
         justifyContent: "space-between",
         height: 64,
-        // Removed borderBottomWidth to allow flow
     },
     headerLeft: { flexDirection: "row", alignItems: "center", flex: 1 },
     iconBox: { width: 40, height: 40, borderRadius: 8, backgroundColor: COLORS.surface, justifyContent: "center", alignItems: "center", marginRight: 12 },
@@ -522,8 +769,8 @@ const styles = StyleSheet.create({
         flexDirection: "row",
         alignItems: "center",
         height: 54,
-        gap: 8,
-        paddingHorizontal: 12,
+        gap: 6,
+        paddingHorizontal: 8,
         borderRadius: 27,
         marginHorizontal: -8,
         overflow: 'hidden',
@@ -539,10 +786,20 @@ const styles = StyleSheet.create({
     setNumber: { color: COLORS.textSecondary, fontWeight: "600", fontSize: 12 },
     historyContainer: { flex: 1, alignItems: "center" },
     historyText: { fontSize: 11, color: COLORS.textTertiary, fontVariant: ["tabular-nums"] },
-    input: { flex: 1, backgroundColor: COLORS.surface, borderRadius: 6, paddingVertical: 8, color: COLORS.textPrimary, textAlign: "center", fontSize: 16, fontWeight: "600" },
-    inputCompleted: { backgroundColor: 'transparent', color: COLORS.textSecondary },
+    input: { flex: 1, backgroundColor: COLORS.surface, borderRadius: 6, paddingVertical: 8, color: COLORS.textPrimary, textAlign: "center", fontSize: 16, fontWeight: "600", height: 38, justifyContent: 'center' },
+    inputCompleted: { backgroundColor: 'transparent' },
+    inputCompletedText: { color: COLORS.textSecondary, fontSize: 16, fontWeight: "600", textAlign: 'center' },
     checkButton: { width: 32, height: 32, borderRadius: 16, backgroundColor: COLORS.surface, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: COLORS.border },
     checkButtonActive: { backgroundColor: COLORS.success, borderColor: COLORS.success },
     addSetButton: { flexDirection: "row", alignItems: "center", justifyContent: "center", height: 44, gap: 8, marginTop: 16, borderRadius: 8, backgroundColor: COLORS.surface + '40' },
     addSetText: { color: COLORS.primary, fontWeight: "600", fontSize: 14 },
+    rpeBadgeSmall: {
+        marginLeft: 1,
+        marginBottom: 6, // Refined for better superscript alignment
+    },
+    rpeBadgeTextSmall: {
+        fontSize: 9, // Slightly smaller for better exponent look
+        fontWeight: "800",
+        color: COLORS.textTertiary,
+    },
 });

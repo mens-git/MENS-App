@@ -84,7 +84,7 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
                 initialLogs[ex.id] = ex.sets.map((set) => ({
                     setIndex: set.setIndex,
                     weight: set.targetWeight || 0,
-                    reps: set.targetReps || 0,
+                    reps: typeof set.targetReps === 'string' ? parseInt(set.targetReps) || 0 : 0,
                 }));
             });
         }
@@ -296,7 +296,7 @@ export const WorkoutProvider: React.FC<{ children: React.ReactNode }> = ({ child
             const initialLogs = exercise.sets.map((set) => ({
                 setIndex: set.setIndex,
                 weight: set.targetWeight || 0,
-                reps: set.targetReps || 0,
+                reps: typeof set.targetReps === 'string' ? parseInt(set.targetReps) || 0 : 0,
             }));
 
             const nextState = {

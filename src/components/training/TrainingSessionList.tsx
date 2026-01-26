@@ -10,6 +10,7 @@ import {
 } from "react-native";
 import DraggableFlatList, { RenderItemParams, ScaleDecorator } from "react-native-draggable-flatlist";
 import { Swipeable } from "react-native-gesture-handler";
+import Reanimated, { FadeInUp } from "react-native-reanimated";
 import { COLORS } from "../../theme/theme";
 import { WorkoutExerciseCard } from "../specific/WorkoutExerciseCard";
 
@@ -28,6 +29,7 @@ interface TrainingSessionListProps {
     getLastSessionSet: (exerciseId: string, setIndex: number) => { weight: number; reps: number } | null;
     onShowAddExercise: () => void;
     onExerciseComplete?: (exerciseId: string) => void;
+    shouldAnimateEntry?: boolean;
 }
 
 const TrainingSessionList: React.FC<TrainingSessionListProps> = ({
@@ -41,7 +43,8 @@ const TrainingSessionList: React.FC<TrainingSessionListProps> = ({
     onReorder,
     getLastSessionSet,
     onShowAddExercise,
-    onExerciseComplete
+    onExerciseComplete,
+    shouldAnimateEntry = true
 }) => {
     const { t } = useTranslation();
 
@@ -74,34 +77,56 @@ const TrainingSessionList: React.FC<TrainingSessionListProps> = ({
         );
     }, []);
 
-    const renderDraggableItem = useCallback(({ item, drag, isActive, getIndex }: RenderItemParams<any>) => (
-        <ScaleDecorator activeScale={1.03}>
-            <View style={{ marginBottom: 4, opacity: isActive ? 0.8 : 1 }}>
-                <Swipeable
-                    renderRightActions={(p, d) => renderRightActions(p, d, item)}
-                    rightThreshold={60}
-                    overshootFriction={8}
-                    onSwipeableOpen={(direction) => {
-                        if (direction === 'right') {
-                            onRemoveExercise(item.id);
-                        }
-                    }}
+    const renderDraggableItem = useCallback(({ item, drag, isActive, getIndex }: RenderItemParams<any>) => {
+        const content = (
+            <Swipeable
+                renderRightActions={(p, d) => renderRightActions(p, d, item)}
+                rightThreshold={60}
+                overshootFriction={8}
+                onSwipeableOpen={(direction) => {
+                    if (direction === 'right') {
+                        onRemoveExercise(item.id);
+                    }
+                }}
+                enabled={expandedExerciseId !== item.id}
+            >
+                <WorkoutExerciseCard
+                    exercise={item}
+                    isExpanded={expandedExerciseId === item.id}
+                    onToggleExpand={onToggleExpand}
+                    getLastSessionSet={getLastSessionSet}
+                    onReplace={onReplace}
+                    onComplete={onExerciseComplete}
+                    // DRAG PROPS
+                    drag={drag}
+                    isActive={isActive}
+                />
+            </Swipeable>
+        );
+
+        if (!shouldAnimateEntry) {
+            return (
+                <ScaleDecorator activeScale={1.03}>
+                    <View style={{ marginBottom: 4, opacity: isActive ? 0.8 : 1 }}>
+                        {content}
+                    </View>
+                </ScaleDecorator>
+            );
+        }
+
+        return (
+            <ScaleDecorator activeScale={1.03}>
+                <Reanimated.View
+                    entering={FadeInUp.delay(getIndex()! * 50).duration(300)}
+                    style={{ marginBottom: 4 }}
                 >
-                    <WorkoutExerciseCard
-                        exercise={item}
-                        isExpanded={expandedExerciseId === item.id}
-                        onToggleExpand={onToggleExpand}
-                        getLastSessionSet={getLastSessionSet}
-                        onReplace={onReplace}
-                        onComplete={onExerciseComplete}
-                        // DRAG PROPS
-                        drag={drag}
-                        isActive={isActive}
-                    />
-                </Swipeable>
-            </View>
-        </ScaleDecorator>
-    ), [expandedExerciseId, onToggleExpand, getLastSessionSet, onReplace, onExerciseComplete, onRemoveExercise, renderRightActions]);
+                    <Reanimated.View style={{ opacity: isActive ? 0.8 : 1 }}>
+                        {content}
+                    </Reanimated.View>
+                </Reanimated.View>
+            </ScaleDecorator>
+        );
+    }, [expandedExerciseId, onToggleExpand, getLastSessionSet, onReplace, onExerciseComplete, onRemoveExercise, renderRightActions, shouldAnimateEntry]);
 
     const FooterComponent = useMemo(() => (
         <TouchableOpacity
@@ -132,12 +157,12 @@ const TrainingSessionList: React.FC<TrainingSessionListProps> = ({
                 keyboardDismissMode="interactive"
                 keyboardShouldPersistTaps="handled"
                 ListFooterComponent={FooterComponent}
-                // PERFORMANCE TUNING (Tesla Standard)
-                windowSize={5}
-                initialNumToRender={6}
-                maxToRenderPerBatch={4}
-                updateCellsBatchingPeriod={50}
-                removeClippedSubviews={false} // Crucial for Reanimated Layouts inside items not to flicker
+                // PERFORMANCE TUNING (Tesla Standard - Aggressive)
+                windowSize={3} // Smaller window = less memory, slightly more computation on fast scroll
+                initialNumToRender={2}
+                maxToRenderPerBatch={2}
+                updateCellsBatchingPeriod={100}
+                removeClippedSubviews={true} // Unmount offscreen views. Might cause white flash on insane scroll, but great for FPS.
                 activationDistance={20} // Prevent accidental drags while scrolling
             />
         </View>
@@ -160,6 +185,6 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         height: '100%'
     },
-    addExerciseButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderWidth: 2, borderColor: COLORS.primary, borderStyle: 'dashed', borderRadius: 16, marginVertical: 16, gap: 8, backgroundColor: COLORS.surface },
+    addExerciseButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderWidth: 2, borderColor: COLORS.primary, borderStyle: 'dashed', borderRadius: 999, marginVertical: 16, gap: 8, backgroundColor: COLORS.surface },
     addExerciseButtonText: { color: COLORS.primary, fontSize: 16, fontWeight: '600' }
 });

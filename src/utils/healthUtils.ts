@@ -23,8 +23,18 @@ export const calculateBMI = (weightKg: number, heightCm: number): number => {
 export const calculateAge = (birthDate: string | null): number => {
     if (!birthDate) return 25; // Default fallback
 
+    // MENS uses "YYYY / MM / DD" natively for display, but Date() prefers "YYYY-MM-DD" or standard slashes
+    // Replace " / " with "-" to standard ISO if needed
+    const cleanDate = birthDate.replace(/ \/ /g, '-').replace(/\//g, '-');
+
+    // Check if format is likely valid before initializing
+    if (cleanDate.length < 10) return 25;
+
     const today = new Date();
-    const birth = new Date(birthDate);
+    const birth = new Date(cleanDate);
+
+    // Safety check if date invalid
+    if (isNaN(birth.getTime())) return 25;
 
     let age = today.getFullYear() - birth.getFullYear();
     const monthDiff = today.getMonth() - birth.getMonth();

@@ -1,13 +1,15 @@
+import { getLocales } from 'expo-localization';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, setDoc } from 'firebase/firestore';
 import i18n from 'i18next';
 import React, { createContext, ReactNode, useContext, useEffect, useRef, useState } from 'react';
-import { Country } from '../data/countries';
+import { COUNTRIES, Country } from '../data/countries';
 import { auth, db } from '../services/firebaseConfig';
 import { RoutineService } from '../services/routineService';
 import { WorkoutService } from '../services/workoutService';
+import { MMKVStorage } from '../storage/mmkv';
 
-import { AcquisitionSource, Equipment, ExperienceLevel, PosturalProblem, UserBiometrics, UserGoal } from '../types/user';
+import { Equipment, ExperienceLevel, PosturalProblem, UserBiometrics, UserGoal } from '../types/user';
 
 interface OnboardingState {
     // Step 1: Identity
@@ -26,7 +28,6 @@ interface OnboardingState {
     equipment: Equipment | null;
     injuries: ('shoulders' | 'knees' | 'lower_back' | 'wrists' | 'none')[];
     posturalProblems: PosturalProblem[];
-    acquisitionSource: AcquisitionSource;
     country: Country | null;
 
     // New Step 3: Specific Routine Selection
@@ -36,6 +37,19 @@ interface OnboardingState {
     // Internal flags
     healthCompleted: boolean;
 }
+
+// Helper to get device country
+const getDefaultCountry = (): Country | null => {
+    try {
+        const regionCode = getLocales()[0]?.regionCode;
+        if (regionCode) {
+            return COUNTRIES.find(c => c.code === regionCode) || null;
+        }
+    } catch (e) {
+        console.warn('Error detecting device country:', e);
+    }
+    return null;
+};
 
 const INITIAL_STATE: OnboardingState = {
     firstName: '',
@@ -49,8 +63,7 @@ const INITIAL_STATE: OnboardingState = {
     equipment: null,
     injuries: [],
     posturalProblems: [],
-    acquisitionSource: null,
-    country: null,
+    country: getDefaultCountry(), // Auto-detect on init
     selectedRoutineTemplateId: null,
     isTemplateOnly: false,
     healthCompleted: true, // Default true, unless they skip the "medical" part if we had one
@@ -79,7 +92,8 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
             // If user changed (logged out, deleted, or different user logged in)
             if (previousUserIdRef.current !== null && previousUserIdRef.current !== currentUserId) {
                 console.log('[OnboardingContext] User changed, resetting data');
-                setData(INITIAL_STATE);
+                // Re-calculate default country on reset to be safe
+                setData({ ...INITIAL_STATE, country: getDefaultCountry() });
             }
 
             previousUserIdRef.current = currentUserId;
@@ -93,7 +107,7 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
     };
 
     const resetData = () => {
-        setData(INITIAL_STATE);
+        setData({ ...INITIAL_STATE, country: getDefaultCountry() });
     };
 
     const saveAndFinish = async (options?: { skipRoutineAssignment?: boolean }): Promise<void> => {
@@ -123,9 +137,7 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
             };
 
             // 1. Create User File
-            await setDoc(doc(db, "users", user.uid), {
-                displayName: data.displayName,
-                username: data.username,
+            const userDataToSave: any = {
                 biometrics: biometricsForStorage,
                 experienceLevel: data.experienceLevel,
                 daysPerWeek: data.daysPerWeek,
@@ -133,16 +145,37 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
                 equipment: data.equipment,
                 injuries: data.injuries,
                 posturalProblems: data.posturalProblems,
-                acquisitionSource: data.acquisitionSource || 'other',
                 country: data.country ? data.country.code : null,
 
                 // Legacy
                 objective,
                 level,
                 healthCompleted: data.healthCompleted, // Meaning they finished the flow
-                createdAt: new Date(),
                 isPremium: false,
-            }, { merge: true });
+            };
+
+            // Only update identity fields if they were actually collected
+            if (data.displayName) userDataToSave.displayName = data.displayName;
+            if (data.username && data.username !== '@') userDataToSave.username = data.username;
+
+            // Only set createdAt if we are creating the doc (safe to include if we rely on merge, 
+            // but if we want to preserve original signup time, we should strictly speaking check. 
+            // However, usually onboarding follows immediately. 
+            // To be safe against overwriting a long-standing user's signup date, we can skip it 
+            // or use a separate 'onboardingFinishedAt' field. For now, preserving existing logic but slightly safer).
+            // Actually, best to just NOT send createdAt here if we expect it from signup.
+            // But if signup didn't create it, we need it. 
+            // Let's use update helper or just accept we might refresh it. 
+            // Given the user report shows createdAt exists, let's try not to touch it if possible, 
+            // OR set it only if we believe it's new.
+            // For now, I will KEEP createdAt because the previous logic had it and I don't want to break 'new user' flow.
+            // But I'll ensure I don't send empty strings for names.
+            userDataToSave.createdAt = new Date(); // Re-affirming creation/completion time
+
+            await setDoc(doc(db, "users", user.uid), userDataToSave, { merge: true });
+
+            // Ensure local persistence immediately (REMOVED - Reverting to strict flow)
+            // MMKVStorage.setItem('onboarding_completed', true);
 
             // 2. Create/Assign Routine
             if (data.selectedRoutineTemplateId && !skipRoutineAssignment) {
@@ -196,6 +229,18 @@ export const OnboardingProvider = ({ children }: { children: ReactNode }) => {
                     console.error("Error creating routine, but user profile saved. Allowing proceed.", routineError);
                 }
             }
+
+            // 3. Mark onboarding as completed (Persistence: DB + Local)
+            // This ONLY happens if step 1 (Profile) and step 2 (Routine) did not throw critical errors.
+            await setDoc(doc(db, "users", user.uid), {
+                onboardingCompleted: true,
+                updatedAt: new Date(),
+            }, { merge: true });
+
+            // Local persistence for offline checks
+            MMKVStorage.setItem('onboarding_completed', true);
+            console.log('[OnboardingContext] Onboarding marked as completed (DB + MMKV)');
+
         } catch (error) {
             console.error("Error in saveAndFinish:", error);
             throw error;

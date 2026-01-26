@@ -23,6 +23,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Toast from 'react-native-toast-message';
 import { DeleteAccountDialog } from '../src/components/common/DeleteAccountDialog';
 import { SettingsRow } from '../src/components/settings/SettingsRow';
+import { changeLanguage } from '../src/config/i18n';
 import { useSettings } from '../src/context/SettingsContext';
 import { AuthService } from '../src/services/authService';
 import { auth, db } from '../src/services/firebaseConfig';
@@ -96,10 +97,19 @@ export default function SettingsScreen() {
         );
     };
 
+    // Check if user needs password for re-auth (only if provider is password)
+    const isPasswordProvider = auth.currentUser?.providerData.some(p => p.providerId === 'password');
+    const requirePassword = !!isPasswordProvider;
+
     const handleDeleteAccount = async (password: string) => {
         setIsDeleting(true);
         try {
-            await AuthService.deleteAccount(password);
+            // If not password provider (e.g. Google), force delete without password re-auth logic in UI
+            // However, AuthService.deleteAccount expects password for re-auth if provided.
+            // If we don't provide password, it tries to delete directly.
+
+            await AuthService.deleteAccount(requirePassword ? password : undefined);
+
             setShowDeleteDialog(false);
             Toast.show({
                 type: 'success',
@@ -115,7 +125,7 @@ export default function SettingsScreen() {
             Toast.show({
                 type: 'error',
                 text1: 'Error',
-                text2: error.message || 'No se pudo eliminar la cuenta.',
+                text2: error.message || 'No se pudo eliminar la cuenta. Intenta cerrar sesión y volver a entrar.',
             });
         } finally {
             setIsDeleting(false);
@@ -125,9 +135,9 @@ export default function SettingsScreen() {
     // Language display
     const currentLanguage = i18n.language.startsWith('es') ? 'Español' : 'English';
 
-    const toggleLanguage = () => {
+    const toggleLanguage = async () => {
         const newLang = i18n.language.startsWith('es') ? 'en' : 'es';
-        i18n.changeLanguage(newLang);
+        await changeLanguage(newLang);
     };
 
     const SectionTitle = ({ title }: { title: string }) => (
@@ -254,6 +264,7 @@ export default function SettingsScreen() {
                 onConfirm={handleDeleteAccount}
                 onCancel={() => setShowDeleteDialog(false)}
                 isLoading={isDeleting}
+                requirePassword={requirePassword}
             />
         </View>
     );

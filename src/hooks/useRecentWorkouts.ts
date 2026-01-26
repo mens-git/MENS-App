@@ -1,16 +1,17 @@
 import { Unsubscribe } from 'firebase/firestore';
 import { useEffect, useState } from 'react';
-import { auth } from '../services/firebaseConfig';
+import { useAuth } from '../context/AuthContext';
 import { WorkoutService } from '../services/workoutService';
 import { WorkoutSession } from '../types/workout';
 
 export function useRecentWorkouts(limitCount: number = 10) {
+    const { user } = useAuth();
     const [recentSessions, setRecentSessions] = useState<WorkoutSession[]>([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState<Error | null>(null);
 
     useEffect(() => {
-        const userId = auth.currentUser?.uid;
+        const userId = user?.uid;
 
         if (!userId) {
             setRecentSessions([]);
@@ -47,7 +48,7 @@ export function useRecentWorkouts(limitCount: number = 10) {
                 unsubscribe();
             }
         };
-    }, [limitCount]);
+    }, [user?.uid, limitCount]);
 
     return { recentSessions, loading, error };
 }

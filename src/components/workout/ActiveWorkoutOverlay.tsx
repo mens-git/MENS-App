@@ -1,6 +1,6 @@
 import { BlurView } from "expo-blur";
 import { useRouter } from "expo-router";
-import { Clock, Dumbbell } from "lucide-react-native";
+import { Clock, Dumbbell, Pause } from "lucide-react-native";
 import React, { memo, useCallback, useMemo, useRef } from "react";
 import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import { useWorkoutTick, useWorkoutTimerContext } from "../../context/WorkoutTimerContext";
@@ -47,6 +47,7 @@ const ActiveWorkoutOverlayComponent: React.FC = () => {
     // OPTIMIZED SELECTORS: Select only stable parts of the state
     const routine = useWorkoutStore(s => s.activeWorkout?.routine);
     const isMinimized = useWorkoutStore(s => s.activeWorkout?.isMinimized);
+    const isPaused = useWorkoutStore(s => s.activeWorkout?.isPaused);
 
     const { isResting } = useWorkoutTimerContext();
 
@@ -106,7 +107,12 @@ const ActiveWorkoutOverlayComponent: React.FC = () => {
                             {routineName}
                         </Text>
                         <View style={styles.metaRow}>
-                            {isResting ? (
+                            {isPaused ? (
+                                <>
+                                    <Pause size={11} color={COLORS.warning} />
+                                    <Text style={[styles.duration, { color: COLORS.warning }]}>Pausada</Text>
+                                </>
+                            ) : isResting ? (
                                 <>
                                     <Clock size={11} color={COLORS.accent} />
                                     <RestTimerText />

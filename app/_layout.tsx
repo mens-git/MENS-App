@@ -1,5 +1,7 @@
 ﻿import { DelaGothicOne_400Regular } from '@expo-google-fonts/dela-gothic-one';
 import { Inter_400Regular, Inter_700Bold, Inter_900Black } from '@expo-google-fonts/inter';
+import { Outfit_500Medium } from '@expo-google-fonts/outfit';
+import { PTSans_700Bold } from '@expo-google-fonts/pt-sans';
 import { useFonts } from 'expo-font';
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
@@ -8,8 +10,10 @@ import { doc, getDoc } from 'firebase/firestore';
 import React, { useEffect, useState } from 'react';
 import { LogBox, StatusBar, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
+import 'react-native-get-random-values';
 import Toast from 'react-native-toast-message';
 import { CustomSplashScreen } from '../src/components/splash/CustomSplashScreen';
+import { toastConfig } from '../src/components/ui/MensToast';
 import { initI18n } from '../src/config/i18n';
 import { AuthProvider } from '../src/context/AuthContext';
 import { OnboardingProvider } from '../src/context/OnboardingContext';
@@ -25,8 +29,6 @@ LogBox.ignoreLogs([
     'Mismatch between C++ code version', // Reanimated version mismatch (usually dev client issue)
 ]);
 
-
-
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
@@ -36,12 +38,13 @@ export default function RootLayout() {
         'Mens-UI-Reg': Inter_400Regular,
         'Mens-UI-Bold': Inter_700Bold,
         'Mens-UI-Black': Inter_900Black,
+        'Google-Sans': Outfit_500Medium,
+        'Apple-Classic': PTSans_700Bold,
     });
 
     const [appIsReady, setAppIsReady] = useState(false);
     const [isNewUser, setIsNewUser] = useState(false);
     const [showCustomSplash, setShowCustomSplash] = useState(true);
-
     const [sessionKey, setSessionKey] = useState<string>('init');
 
     // Safety timeout: unexpected hangs (fonts, auth, etc) shouldn't kill the app forever
@@ -54,7 +57,7 @@ export default function RootLayout() {
                 }
                 return prev;
             });
-        }, 8000); // 8 seconds max wait
+        }, 8000);
 
         return () => clearTimeout(safetyTimer);
     }, []);
@@ -93,9 +96,6 @@ export default function RootLayout() {
                 const timeoutPromise = new Promise<void>((resolve) => setTimeout(resolve, 5000));
                 await Promise.race([authCheck, timeoutPromise]);
 
-                // Minimum splash delay for sleekness
-                await new Promise(resolve => setTimeout(resolve, 1500));
-
                 setAppIsReady(true);
             } catch (error) {
                 console.error('Error initializing app:', error);
@@ -114,22 +114,20 @@ export default function RootLayout() {
 
         // FLUID BEAST FIX: Purge legacy workout storage to prevent zombies
         try {
-            const { storage } = require('../src/storage/mmkv');
-            const legacy = storage.getString('active_workout');
-            if (legacy) {
-                console.log('[RootLayout] Purging legacy zombie workout');
-                storage.delete('active_workout');
+            const mmkv = require('../src/storage/mmkv');
+            if (mmkv && mmkv.storage) {
+                const legacy = mmkv.storage.getString('active_workout');
+                if (legacy) {
+                    console.log('[RootLayout] Purging legacy zombie workout');
+                    mmkv.storage.delete('active_workout');
+                }
             }
         } catch (e) {
-            console.error('[RootLayout] Failed to purge legacy storage', e);
+            console.warn('[RootLayout] Non-critical: Failed to purge legacy storage', e);
         }
 
         return () => clearTimeout(timer);
     }, []);
-
-    // Always render the custom splash, it handles its own visibility
-    // When app is not ready, we show splash over a black background
-    // When app is ready, splash animates out
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
@@ -151,9 +149,7 @@ export default function RootLayout() {
                                                 <Stack.Screen name="terms" />
                                                 <Stack.Screen name="auth" />
                                                 <Stack.Screen name="forgot" />
-                                                <Stack.Screen name="onboarding/identity" />
-                                                <Stack.Screen name="onboarding/biometrics" />
-                                                <Stack.Screen name="onboarding/routine" />
+                                                <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
                                                 <Stack.Screen name="warning" />
                                                 <Stack.Screen name="(tabs)" />
                                                 <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
@@ -171,7 +167,7 @@ export default function RootLayout() {
                                                 />
                                                 <Stack.Screen name="routines/edit/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
                                             </Stack>
-                                            <Toast />
+                                            <Toast config={toastConfig} />
                                         </OnboardingProvider>
                                     </WorkoutProvider>
                                 </WorkoutTimerProvider>

@@ -8,28 +8,26 @@ import {
     KeyboardAvoidingView,
     Platform,
     StyleSheet,
-    Text,
-    TouchableOpacity,
     View
 } from "react-native";
 import { Gesture } from "react-native-gesture-handler";
 import Animated, {
-    Easing,
     runOnJS,
     useAnimatedStyle,
     useSharedValue,
-    withSpring,
-    withTiming
+    withSpring
 } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { v4 as uuidv4 } from "uuid";
 import { ConfirmDialog } from "../../../src/components/common/ConfirmDialog";
-import { PrimaryButton } from "../../../src/components/common/PrimaryButton";
 import { ExercisePickerModal } from "../../../src/components/specific/ExercisePickerModal";
 import TrainingSessionList from "../../../src/components/training/TrainingSessionList";
+import { WorkoutFlowHeader } from "../../../src/components/training/WorkoutFlowHeader";
+import { MensKeyboard } from "../../../src/components/ui/MensKeyboard";
+import { PausedOverlay } from "../../../src/components/workout/PausedOverlay";
+import { KeyboardProvider } from "../../../src/context/KeyboardContext";
 import { queryClient } from "../../../src/context/QueryContext";
 import { useWorkoutTimerContext } from "../../../src/context/WorkoutTimerContext";
-import { useWorkoutTimer } from "../../../src/hooks/useWorkoutTimer";
 import { ExerciseRecommendationService } from "../../../src/services/ExerciseRecommendationService";
 import { auth } from "../../../src/services/firebaseConfig";
 import { RoutineService } from "../../../src/services/routineService";
@@ -41,21 +39,6 @@ import { Routine } from "../../../src/types/routine";
 import { WorkoutExerciseLog, WorkoutSession } from "../../../src/types/workout";
 import { MensHaptics } from "../../../src/utils/haptics";
 import { showToast } from "../../../src/utils/toast";
-import { translateIfKey } from "../../../src/utils/translationHelpers";
-
-const WorkoutTimerDisplay: React.FC<{ startTime: number | null }> = memo(({ startTime }: { startTime: number | null }) => {
-    const elapsedTime = useWorkoutTimer();
-
-    const formatElapsedTime = (seconds: number) => {
-        const h = Math.floor(seconds / 3600);
-        const m = Math.floor((seconds % 3600) / 60);
-        const s = seconds % 60;
-        if (h > 0) return `${h}:${m < 10 ? '0' : ''}${m}:${s < 10 ? '0' : ''}${s}`;
-        return `${m}:${s < 10 ? '0' : ''}${s}`;
-    };
-
-    return <Text style={styles.timerText}>{formatElapsedTime(elapsedTime)}</Text>;
-});
 
 // Skeleton UI for loading state - COLLAPSED style to match actual cards
 const ExerciseCardSkeleton: React.FC = memo(() => (
@@ -78,33 +61,10 @@ const WorkoutSkeleton: React.FC = memo(() => (
     </View>
 ));
 
-// Progress Bar with smooth Reanimated animation
-const AnimatedProgressBar: React.FC<{ progress: number; isComplete: boolean }> = memo(({ progress, isComplete }) => {
-    const animatedProgress = useSharedValue(progress);
 
-    React.useEffect(() => {
-        animatedProgress.value = withTiming(progress, {
-            duration: 300,
-            easing: Easing.out(Easing.cubic),
-        });
-    }, [progress]);
 
-    const fillStyle = useAnimatedStyle(() => ({
-        width: `${animatedProgress.value}%`,
-        backgroundColor: animatedProgress.value >= 100 ? COLORS.success : `${COLORS.primary}99`,
-    }));
-
-    return (
-        <View style={styles.progressContainer}>
-            <View style={styles.progressBarBg}>
-                <Animated.View style={[styles.progressBarFill, fillStyle]} />
-                <Text style={[styles.progressText, { color: isComplete ? '#fff' : COLORS.textPrimary }]}>
-                    {Math.round(progress)}%
-                </Text>
-            </View>
-        </View>
-    );
-});
+const EMPTY_LOGS = {};
+const EMPTY_COMPLETED = {};
 
 const TrainScreen: React.FC = () => {
     const { t } = useTranslation();
@@ -118,6 +78,7 @@ const TrainScreen: React.FC = () => {
     const activeDayIndex = useWorkoutStore(s => s.activeWorkout?.dayIndex);
     const activeStartTime = useWorkoutStore(s => s.activeWorkout?.startTime);
     const isMinimized = useWorkoutStore(s => s.activeWorkout?.isMinimized);
+    const isPaused = useWorkoutStore(s => s.activeWorkout?.isPaused);
 
     // Actions are stable
     const startWorkout = useWorkoutStore(s => s.startWorkout);
@@ -129,9 +90,8 @@ const TrainScreen: React.FC = () => {
     const removeExerciseFromSession = useWorkoutStore(s => s.removeExerciseFromSession);
     const setIsMinimized = useWorkoutStore(s => s.setIsMinimized);
 
-    // Progress calculation
-    const logs = useWorkoutStore(s => s.activeWorkout?.logs || {});
-    const completedSets = useWorkoutStore(s => s.activeWorkout?.completedSets || {});
+    // REMOVED logs and completedSets subscriptions to prevent re-renders on every tick.
+    // They are now isolated in WorkoutFlowHeader.
 
     const { startRest } = useWorkoutTimerContext();
     const isFocused = useIsFocused();
@@ -164,16 +124,25 @@ const TrainScreen: React.FC = () => {
         : (dayIndex ? parseInt(dayIndex) : 0);
 
     const hasData = hasActiveSession || !!routine;
-    const [isListReady, setIsListReady] = useState(false);
+
+    // DIRECT RENDER STRATEGY (Lyfta Style):
+    // Render functionality immediately. We rely on component optimization (initialNumToRender=2)
+    // to keep frame drops minimal during navigation.
+    const [isListReady, setIsListReady] = useState(() => !!hasActiveSession);
+
+    // Only animate entry if this is a fresh load
+    const [shouldAnimateEntry] = useState(() => !hasActiveSession);
 
     useEffect(() => {
-        if (hasData) {
+        if (!isListReady && hasData) {
+            // For fresh loads, we still wait for nav to start to avoid total freeze,
+            // but we make it aggressive.
             const task = InteractionManager.runAfterInteractions(() => {
                 setIsListReady(true);
             });
             return () => task.cancel();
         }
-    }, [hasData]);
+    }, [hasData, isListReady]);
 
     const needsEmergencyFetch = !hasActiveSession && !routine;
 
@@ -408,7 +377,7 @@ const TrainScreen: React.FC = () => {
                 id: uuidv4(),
                 exerciseId: exercise.id,
                 name: translatedName,
-                sets: [{ setIndex: 1, targetReps: 10, targetWeight: 0 }],
+                sets: [{ setIndex: 1, targetReps: "10", targetWeight: 0, type: 'normal' }],
                 reps: "10",
                 restSeconds: 60,
                 targetZone: exercise.primaryMuscles[0],
@@ -448,92 +417,71 @@ const TrainScreen: React.FC = () => {
 
     return (
         /* @ts-ignore */
-        <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : "height"}
-            style={{ flex: 1 }}
-        >
-            <Animated.View
-                style={[styles.container, { paddingTop: Math.max(insets.top, 20) }, animatedStyle]}
+        <KeyboardProvider>
+            <KeyboardAvoidingView
+                behavior={Platform.OS === "ios" ? "padding" : "height"}
+                style={{ flex: 1 }}
             >
-                {!displayRoutine ? (
-                    <WorkoutSkeleton />
-                ) : (
-                    <>
-                        {/* Header renders IMMEDIATELY */}
-                        <View style={styles.header}>
-                            <View style={styles.dragHandle}><View style={styles.dragIndicator} /></View>
-                            <View style={styles.headerTop}>
-                                <TouchableOpacity
-                                    onPress={() => {
-                                        MensHaptics.light();
-                                        setIsMinimized(true);
-                                        handleMinimize();
-                                    }}
-                                    style={styles.minimizeButton}
-                                >
-                                    <Text style={styles.backButtonText}>↓ {t('train.minimize')}</Text>
-                                </TouchableOpacity>
-
-                                <View style={styles.timerWrapper}>
-                                    <View style={styles.timerContainer}>
-                                        <WorkoutTimerDisplay
-                                            startTime={activeStartTime ?? (startTimeParam ? parseInt(startTimeParam) : null)}
-                                        />
-                                    </View>
-                                </View>
-                            </View>
-                            <Text style={styles.routineName}>{translateIfKey(currentDay?.label || displayRoutine.name)}</Text>
-
-                            {/* Progress Bar */}
-                            {(() => {
-                                const totalSets = Object.values(logs).flat().length;
-                                const completedCount = Object.keys(completedSets).filter(k => completedSets[k]).length;
-                                const progress = totalSets > 0 ? (completedCount / totalSets) * 100 : 0;
-                                const isComplete = progress >= 100;
-
-                                return <AnimatedProgressBar progress={progress} isComplete={isComplete} />;
-                            })()}
-                        </View>
-
-                        {/* LIST: No logs props passed! */}
-                        {isListReady ? (
-                            <TrainingSessionList
-                                exercises={exercises}
-                                expandedExerciseId={expandedExerciseId}
-                                isEditMode={isEditMode}
-                                flatListRef={flatListRef}
-                                onToggleExpand={handleToggleExpandAction}
-                                onReplace={handleInitiateReplace}
-                                onRemoveExercise={removeExerciseFromSession}
-                                onReorder={(ids) => reorderExercises(ids)}
-                                getLastSessionSet={getLastSessionSet}
-                                onShowAddExercise={() => setAddExerciseModalVisible(true)}
-                                onExerciseComplete={handleExerciseComplete}
+                <Animated.View
+                    style={[styles.container, { paddingTop: Math.max(insets.top + 12, 32) }, animatedStyle]}
+                >
+                    {!displayRoutine ? (
+                        <WorkoutSkeleton />
+                    ) : (
+                        <>
+                            {/* Header renders IMMEDIATELY */}
+                            {/* Header renders IMMEDIATELY */}
+                            <WorkoutFlowHeader
+                                onMinimize={() => {
+                                    setIsMinimized(true);
+                                    handleMinimize();
+                                }}
+                                onStop={handleCancelWorkout}
+                                onFinish={handleFinishWorkout}
+                                routineName={displayRoutine.name}
+                                dayLabel={currentDay?.label}
                             />
-                        ) : (
-                            <View style={{ flex: 1, paddingHorizontal: 24 }}>
-                                {!hasData && <WorkoutSkeleton />}
+
+                            <View style={{ flex: 1, position: 'relative' }}>
+                                {isPaused && <PausedOverlay />}
+                                {/* LIST: Direct Render */}
+                                {isListReady ? (
+                                    <TrainingSessionList
+                                        exercises={exercises}
+                                        expandedExerciseId={expandedExerciseId}
+                                        isEditMode={isEditMode}
+                                        flatListRef={flatListRef}
+                                        onToggleExpand={handleToggleExpandAction}
+                                        onReplace={handleInitiateReplace}
+                                        onRemoveExercise={removeExerciseFromSession}
+                                        onReorder={(ids) => reorderExercises(ids)}
+                                        getLastSessionSet={getLastSessionSet}
+                                        onShowAddExercise={() => setAddExerciseModalVisible(true)}
+                                        onExerciseComplete={handleExerciseComplete}
+                                        shouldAnimateEntry={shouldAnimateEntry}
+                                    />
+                                ) : (
+                                    <View style={{ flex: 1, paddingHorizontal: 24 }}>
+                                        {!hasData && <WorkoutSkeleton />}
+                                    </View>
+                                )}
                             </View>
-                        )}
 
-                        <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 24), position: 'absolute', bottom: 0, left: 0, right: 0 }]}>
-                            <PrimaryButton title={t('train.finish_session')} onPress={handleFinishWorkout} loading={isSaving} />
-                            <TouchableOpacity onPress={handleCancelWorkout} style={styles.cancelWorkoutButton}>
-                                <Text style={styles.cancelWorkoutText}>{t('train.cancel_workout')}</Text>
-                            </TouchableOpacity>
-                        </View>
 
-                        {modalsReady && (
-                            <>
-                                <ConfirmDialog visible={showCancelDialog} onConfirm={confirmCancelWorkout} onCancel={() => setShowCancelDialog(false)} title={t('train.cancel_dialog.title') || ""} message={t('train.cancel_dialog.message') || ""} variant="danger" />
-                                <ExercisePickerModal visible={replacementModalVisible} onClose={() => setReplacementModalVisible(false)} onSelect={handleConfirmReplace} onCustomExercise={() => showToast.info(t('train.custom_exercise_hint') || "Selecciona un ejercicio existente")} recommendedExercises={recommendations} multiSelect={false} />
-                                <ExercisePickerModal visible={addExerciseModalVisible} onClose={() => setAddExerciseModalVisible(false)} onSelect={handleAddExercises} onCustomExercise={() => showToast.info(t('train.custom_exercise_hint') || "Selecciona un ejercicio existente")} multiSelect={true} />
-                            </>
-                        )}
-                    </>
-                )}
-            </Animated.View>
-        </KeyboardAvoidingView>
+
+                            {modalsReady && (
+                                <>
+                                    <ConfirmDialog visible={showCancelDialog} onConfirm={confirmCancelWorkout} onCancel={() => setShowCancelDialog(false)} title={t('train.cancel_dialog.title') || ""} message={t('train.cancel_dialog.message') || ""} variant="danger" />
+                                    <ExercisePickerModal visible={replacementModalVisible} onClose={() => setReplacementModalVisible(false)} onSelect={handleConfirmReplace} onCustomExercise={() => showToast.info(t('train.custom_exercise_hint') || "Selecciona un ejercicio existente")} recommendedExercises={recommendations} multiSelect={false} />
+                                    <ExercisePickerModal visible={addExerciseModalVisible} onClose={() => setAddExerciseModalVisible(false)} onSelect={handleAddExercises} onCustomExercise={() => showToast.info(t('train.custom_exercise_hint') || "Selecciona un ejercicio existente")} multiSelect={true} />
+                                </>
+                            )}
+                        </>
+                    )}
+                </Animated.View>
+                <MensKeyboard />
+            </KeyboardAvoidingView>
+        </KeyboardProvider>
     );
 };
 
@@ -595,7 +543,7 @@ const styles = StyleSheet.create({
         justifyContent: 'center',
         height: '100%'
     },
-    addExerciseButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderWidth: 2, borderColor: COLORS.primary, borderStyle: 'dashed', borderRadius: 16, marginVertical: 16, gap: 8, backgroundColor: COLORS.surface },
+    addExerciseButton: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingVertical: 16, borderWidth: 2, borderColor: COLORS.primary, borderStyle: 'dashed', borderRadius: 999, marginVertical: 16, gap: 8, backgroundColor: COLORS.surface },
     addExerciseButtonText: { color: COLORS.primary, fontSize: 16, fontWeight: '600' },
     progressContainer: {
         marginTop: 12,

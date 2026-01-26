@@ -16,7 +16,7 @@ import {
 } from "firebase/firestore";
 import { v4 as uuidv4 } from "uuid";
 import { MMKVStorage } from "../storage/mmkv";
-import { RoutineDay, RoutineExercise } from "../types/routine";
+import { PredefinedSet, RoutineDay, RoutineExercise } from "../types/routine";
 import { RoutineTemplate, TemplateEquipment } from "../types/routineTemplate";
 import { UserProfile } from "../types/user";
 import { WorkoutSession } from "../types/workout";
@@ -591,11 +591,12 @@ export const WorkoutService = {
                     };
 
                     // Create Sets
-                    const setList = [];
+                    const setList: PredefinedSet[] = [];
                     for (let s = 0; s < templateEx.sets; s++) {
                         setList.push({
                             setIndex: s,
-                            targetReps: range.max, // Target the top of range
+                            targetReps: range.max.toString(), // Target the top of range
+                            type: 'normal',
                         });
                     }
                     routineEx.sets = setList;

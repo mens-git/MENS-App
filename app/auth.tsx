@@ -1,40 +1,55 @@
 import { useRouter } from "expo-router";
-import { CheckSquare, Eye, EyeOff, Square } from "lucide-react-native";
+import { doc, getDoc } from "firebase/firestore";
+import { CheckSquare, Eye, EyeOff, Lock, Mail, Square, User } from "lucide-react-native";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
   StyleSheet,
   Text,
   TouchableOpacity,
   View
 } from "react-native";
-import { AuthTabs } from "../src/components/auth/AuthTabs";
-import { MensLogo } from "../src/components/common/BrandIcons";
+import { AppleLogo, GoogleLogo, MensLogo } from "../src/components/common/BrandIcons";
 import { CustomInput } from "../src/components/common/CustomInput";
 import { PrimaryButton } from "../src/components/common/PrimaryButton";
+import { MercuryContainer } from "../src/components/ui/LiquidMercuryBackground";
 import { AuthService } from "../src/services/authService";
+import { db } from "../src/services/firebaseConfig";
 import { COLORS, TYPOGRAPHY } from "../src/theme/theme";
+import { showToast } from "../src/utils/toast";
 
 const AuthScreen: React.FC = () => {
   const router = useRouter();
   const { t } = useTranslation();
   const [mode, setMode] = useState<"login" | "register">("register");
+
+  // Form State
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fullName, setFullName] = useState(""); // Replaces confirmPassword
   const [showPassword, setShowPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [termsAccepted, setTermsAccepted] = useState(false);
 
+  const isRegister = mode === "register";
+
   const handleSubmit = async () => {
+    // Basic Client-side Validation
+    // No password match check needed anymore
+
     setLoading(true);
     setErrorMsg("");
 
     try {
-      if (mode === "register") {
-        await AuthService.register(email.trim(), password);
-        // Navigate to Data Tunnel (Step 1)
-        router.replace("/onboarding/identity");
+      if (isRegister) {
+        await AuthService.register(email.trim(), password, fullName.trim());
+        // Navigate directly to Biometrics (Step 1 of 3) - Skip Identity
+        router.replace("/onboarding/biometrics");
       } else {
         await AuthService.login(email.trim(), password);
         router.replace("/(tabs)/home");
@@ -47,203 +62,345 @@ const AuthScreen: React.FC = () => {
     }
   };
 
-  const isRegister = mode === "register";
-
-  // Placeholder handlers for terms and privacy links
-  const handleTermsPress = () => {
-    console.log('Terms of Service pressed - TODO: implement');
+  const isFormValid = () => {
+    if (!email || password.length < 6) return false;
+    if (isRegister) {
+      if (!fullName.trim()) return false; // Name required
+      if (!termsAccepted) return false;
+    }
+    return true;
   };
 
-  const handlePrivacyPress = () => {
-    console.log('Privacy Policy pressed - TODO: implement');
+  const handleGoogleSignIn = async () => {
+    setLoading(true);
+    setErrorMsg("");
+
+    try {
+      const result = await AuthService.signInWithGoogle();
+
+      // Check if user has completed onboarding (not just if doc exists)
+      const userDoc = await getDoc(doc(db, 'users', result.user.uid));
+
+      if (userDoc.exists() && userDoc.data()?.onboardingCompleted === true) {
+        // Existing user who completed onboarding, go to home
+        router.replace("/(tabs)/home");
+      } else {
+        // New user OR user who hasn't completed onboarding
+        router.replace("/onboarding/biometrics");
+      }
+    } catch (err: any) {
+      console.error('[Auth] Google Sign-In error:', err);
+      setErrorMsg("Error al iniciar sesión con Google");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAppleSignIn = () => {
+    showToast.info('Apple Sign-In', 'Próximamente... 🍏');
   };
 
   return (
-    <View style={styles.screen}>
-      <MensLogo
-        size={96}
-        style={styles.logo}
-      />
-
-      <View style={styles.card}>
-        <AuthTabs mode={mode} setMode={setMode} />
-
-        <Text style={styles.title}>
-          {isRegister ? t('auth.create_title') : t('auth.login_title')}
-        </Text>
-
-        <CustomInput
-          placeholder={t('auth.email_placeholder')}
-          autoCapitalize="none"
-          keyboardType="email-address"
-          value={email}
-          onChangeText={setEmail}
-        />
-
-        <View style={styles.passwordRow}>
-          <CustomInput
-            placeholder={t('auth.password_placeholder')}
-            style={styles.passwordInput}
-            secureTextEntry={!showPassword}
-            value={password}
-            onChangeText={setPassword}
-          />
-          <TouchableOpacity
-            style={styles.eyeButton}
-            onPress={() => setShowPassword((prev) => !prev)}
-          >
-            {showPassword ? (
-              <EyeOff color={COLORS.textSecondary} size={20} />
-            ) : (
-              <Eye color={COLORS.textSecondary} size={20} />
-            )}
-          </TouchableOpacity>
-        </View>
-
-        {!isRegister && (
-          <TouchableOpacity
-            style={styles.forgotContainer}
-            onPress={() => {
-              router.push("../forgot");
-            }}
-          >
-            <Text style={styles.forgotText}>{t('auth.forgot_password')}</Text>
-          </TouchableOpacity>
-        )}
-
-        {errorMsg ? <Text style={styles.error}>{errorMsg}</Text> : null}
-
-        {/* Terms & Conditions Checkbox - Only shown in register mode */}
-        {isRegister && (
-          <TouchableOpacity
-            style={styles.termsRow}
-            onPress={() => setTermsAccepted(!termsAccepted)}
-            activeOpacity={0.8}
-          >
-            {termsAccepted ? (
-              <CheckSquare size={22} color={COLORS.primary} />
-            ) : (
-              <Square size={22} color={COLORS.textTertiary} />
-            )}
-            <Text style={styles.termsText}>
-              {t('auth.terms_accept_label')}{' '}
-              <Text style={styles.termsLink} onPress={handleTermsPress}>
-                {t('auth.terms_link')}
-              </Text>
-              {' '}{t('auth.terms_and')}{' '}
-              <Text style={styles.termsLink} onPress={handlePrivacyPress}>
-                {t('auth.privacy_link')}
-              </Text>
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        <PrimaryButton
-          title={isRegister ? t('auth.create_action') : t('auth.login_action')}
-          onPress={handleSubmit}
-          loading={loading}
-          disabled={!email || password.length < 6 || (isRegister && !termsAccepted)}
-        />
-
-        <TouchableOpacity
-          onPress={() =>
-            setMode((prev) => (prev === "login" ? "register" : "login"))
-          }
-          style={styles.switchModeContainer}
+    <MercuryContainer>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
+        style={styles.keyboardView}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
         >
-          <Text style={styles.switchModeText}>
-            {isRegister
-              ? t('auth.switch_to_login')
-              : t('auth.switch_to_register')}
+          <MensLogo
+            size={80}
+            style={styles.logo}
+            color={COLORS.textPrimary}
+          />
+
+          <Text style={styles.title}>
+            {isRegister ? (t('auth.create_title') || "Create Your Account") : (t('auth.login_title') || "Welcome Back")}
           </Text>
-        </TouchableOpacity>
-      </View>
-    </View>
+
+          {!isRegister && (
+            <Text style={styles.subtitle}>
+              {t('auth.login_subtitle') || "Sign in to continue your progress"}
+            </Text>
+          )}
+
+          <View style={styles.formContainer}>
+            {/* Name Input (Register Only) */}
+            {isRegister && (
+              <View style={{ marginBottom: 16 }}>
+                <CustomInput
+                  placeholder={t('auth.nickname_placeholder') || "Tu Apodo"}
+                  autoCapitalize="words"
+                  value={fullName}
+                  onChangeText={setFullName}
+                  icon={<User size={20} color={COLORS.textSecondary} />}
+                />
+              </View>
+            )}
+
+            {/* Email Input */}
+            <CustomInput
+              placeholder={t('auth.email_placeholder') || "tu@email.com"}
+              autoCapitalize="none"
+              keyboardType="email-address"
+              value={email}
+              onChangeText={setEmail}
+              icon={<Mail size={20} color={COLORS.textSecondary} />}
+            />
+
+            {/* Password Input */}
+            <View style={styles.passwordContainer}>
+              <CustomInput
+                placeholder={t('auth.password_placeholder') || "Password"}
+                secureTextEntry={!showPassword}
+                value={password}
+                onChangeText={setPassword}
+                icon={<Lock size={20} color={COLORS.textSecondary} />}
+              />
+              <TouchableOpacity
+                style={styles.eyeButton}
+                onPress={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? (
+                  <EyeOff size={20} color={COLORS.textSecondary} />
+                ) : (
+                  <Eye size={20} color={COLORS.textSecondary} />
+                )}
+              </TouchableOpacity>
+            </View>
+
+            {!isRegister && (
+              <TouchableOpacity
+                onPress={() => router.push("../forgot")}
+                style={styles.forgotButton}
+              >
+                <Text style={styles.forgotText}>
+                  {t('auth.forgot_password') || "Forgot Password?"}
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Terms Checkbox */}
+            {isRegister && (
+              <TouchableOpacity
+                style={styles.termsRow}
+                onPress={() => setTermsAccepted(!termsAccepted)}
+                activeOpacity={0.8}
+              >
+                {termsAccepted ? (
+                  <CheckSquare size={22} color={COLORS.primary} />
+                ) : (
+                  <Square size={22} color={COLORS.textTertiary} />
+                )}
+                <Text style={styles.termsText}>
+                  {t('auth.i_agree') || "I agree to the "}{' '}
+                  <Text style={styles.linkText}>{t('auth.terms') || "Terms & Conditions"}</Text>
+                </Text>
+              </TouchableOpacity>
+            )}
+
+            {/* Error Message */}
+            {errorMsg ? <Text style={styles.errorText}>{errorMsg}</Text> : null}
+
+            {/* Main Action Button */}
+            <PrimaryButton
+              title={isRegister ? (t('auth.sign_up') || "Sign Up") : (t('auth.sign_in') || "Sign In")}
+              onPress={handleSubmit}
+              loading={loading}
+              disabled={!isFormValid()}
+              style={styles.submitButton}
+            />
+
+            {/* Divider */}
+            <View style={styles.dividerContainer}>
+              <View style={styles.dividerLine} />
+              <Text style={styles.dividerText}>{t('auth.or_continue_with') || "Or continue with"}</Text>
+              <View style={styles.dividerLine} />
+            </View>
+
+            {/* Social Buttons */}
+            <View style={styles.socialRow}>
+              <TouchableOpacity style={styles.socialButton} onPress={handleGoogleSignIn} disabled={loading}>
+                <GoogleLogo size={20} />
+                <Text style={styles.googleButtonText}>Google</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.socialButton, { opacity: 0.5 }]}
+                onPress={handleAppleSignIn}
+              >
+                <AppleLogo size={20} color={COLORS.textPrimary} />
+                <Text style={styles.appleButtonText}>Apple</Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Toggle Mode Footer */}
+            <View style={styles.footerContainer}>
+              <Text style={styles.footerText}>
+                {isRegister ? (t('auth.already_have_account') || "Already have an account? ") : (t('auth.dont_have_account') || "Don't have an account? ")}
+              </Text>
+              <TouchableOpacity onPress={() => setMode(isRegister ? "login" : "register")}>
+                <Text style={styles.footerLink}>
+                  {isRegister ? (t('auth.sign_in_link') || "Sign In") : (t('auth.create_account_link') || "Create Account")}
+                </Text>
+              </TouchableOpacity>
+            </View>
+
+            {/* Cancel / Back Option */}
+            {!isRegister && (
+              <TouchableOpacity onPress={() => router.back()} style={styles.cancelButton}>
+                <Text style={styles.cancelText}>{t('common.cancel') || "Cancel Sign In"}</Text>
+              </TouchableOpacity>
+            )}
+
+          </View>
+        </ScrollView>
+      </KeyboardAvoidingView>
+    </MercuryContainer>
   );
 };
 
 export default AuthScreen;
 
 const styles = StyleSheet.create({
-  screen: {
+  keyboardView: {
     flex: 1,
-    backgroundColor: COLORS.background,
-    alignItems: "center",
-    justifyContent: "center",
+  },
+  scrollContent: {
+    flexGrow: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
     paddingHorizontal: 24,
+    paddingVertical: 40,
   },
   logo: {
-    width: 96,
-    height: 96,
-    resizeMode: "contain",
-    marginBottom: 16,
-  },
-  card: {
-    width: "100%",
-    backgroundColor: COLORS.surface,
-    borderRadius: 24,
-    paddingHorizontal: 20,
-    paddingVertical: 24,
-    borderWidth: 1,
-    borderColor: COLORS.border,
+    marginBottom: 30,
   },
   title: {
+    ...TYPOGRAPHY.display,
+    fontSize: 28,
     color: COLORS.textPrimary,
-    fontSize: 24,
-    fontWeight: "bold",
-    textAlign: "center",
-    marginBottom: 24,
-    marginTop: 8,
+    textAlign: 'center',
+    marginBottom: 10,
+    textShadowColor: 'rgba(0,0,0,0.5)',
+    textShadowOffset: { width: 0, height: 2 },
+    textShadowRadius: 4,
   },
-  passwordRow: {
-    position: "relative",
-    marginBottom: 12,
+  subtitle: {
+    ...TYPOGRAPHY.body,
+    color: COLORS.textSecondary,
+    textAlign: 'center',
+    marginBottom: 30,
   },
-  passwordInput: {
-    marginBottom: 0,
-    paddingRight: 40,
+  formContainer: {
+    width: '100%',
+  },
+  passwordContainer: {
+    position: 'relative',
   },
   eyeButton: {
-    position: "absolute",
-    right: 12,
-    top: 12,
+    position: 'absolute',
+    right: 16,
+    top: 18, // Aligned vertically in the input
+    zIndex: 10,
   },
-  forgotContainer: {
-    alignItems: "flex-end",
-    marginBottom: 8,
+  forgotButton: {
+    alignSelf: 'flex-end',
+    marginBottom: 24,
   },
   forgotText: {
-    fontSize: 12,
-    color: COLORS.primary,
-  },
-  error: {
-    color: COLORS.error,
-    marginBottom: 8,
-    fontSize: 13,
-  },
-  switchModeContainer: {
-    marginTop: 16,
-    alignItems: "center",
-  },
-  switchModeText: {
     color: COLORS.textSecondary,
     fontSize: 13,
   },
   termsRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 10,
-    marginBottom: 16,
-    marginTop: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 24,
+    gap: 12,
   },
   termsText: {
-    flex: 1,
-    ...TYPOGRAPHY.bodySmall,
     color: COLORS.textSecondary,
-    lineHeight: 20,
+    fontSize: 13,
+    flex: 1,
   },
-  termsLink: {
+  linkText: {
     color: COLORS.primary,
-    textDecorationLine: "underline",
+    fontWeight: '600',
+  },
+  errorText: {
+    color: COLORS.error,
+    textAlign: 'center',
+    marginBottom: 16,
+  },
+  submitButton: {
+    marginBottom: 30,
+    width: '100%',
+  },
+  dividerContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 30,
+  },
+  dividerLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: 'rgba(255,255,255,0.2)',
+  },
+  dividerText: {
+    marginHorizontal: 16,
+    color: COLORS.textSecondary,
+    fontSize: 12,
+    textTransform: 'uppercase',
+  },
+  socialRow: {
+    flexDirection: 'row',
+    gap: 16,
+    marginBottom: 40,
+  },
+  socialButton: {
+    width: '48%', // Fixed width for both buttons
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    paddingVertical: 14,
+    borderRadius: 999,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.1)',
+    flexDirection: 'row',
+    gap: 10,
+  },
+  googleButtonText: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontFamily: 'Google-Sans',
+  },
+  appleButtonText: {
+    color: COLORS.textPrimary,
+    fontSize: 15,
+    fontFamily: 'Apple-Classic',
+  },
+  footerContainer: {
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  footerText: {
+    color: COLORS.textSecondary,
+    fontSize: 14,
+  },
+  footerLink: {
+    color: COLORS.primary,
+    fontWeight: '700',
+    fontSize: 14,
+  },
+  cancelButton: {
+    alignItems: 'center',
+    marginTop: 10,
+  },
+  cancelText: {
+    color: COLORS.textTertiary,
+    fontSize: 13,
   },
 });

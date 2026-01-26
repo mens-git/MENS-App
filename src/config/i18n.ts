@@ -1,5 +1,4 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import * as Localization from "expo-localization";
 import i18n from "i18next";
 import { initReactI18next } from "react-i18next";
 
@@ -18,9 +17,7 @@ export const initI18n = async () => {
         const savedLanguage = await AsyncStorage.getItem(LANGUAGE_KEY);
 
         // If language is saved, use it. Otherwise, use device locale (fallback to 'es')
-        const locales = Localization.getLocales();
-        const deviceLanguage = locales && locales.length > 0 ? locales[0].languageCode : "es";
-        const languageToUse = savedLanguage || (deviceLanguage?.startsWith("en") ? "en" : "es");
+        const languageToUse = savedLanguage || "es"; // Force ES for development/testing if user prefers
 
         await i18n.use(initReactI18next).init({
             resources,
@@ -30,6 +27,11 @@ export const initI18n = async () => {
                 escapeValue: false,
             },
             compatibilityJSON: 'v4', // For Android compatibility
+        });
+
+        console.log("i18n initialized:", {
+            language: i18n.language,
+            hasChangeLanguage: typeof i18n.changeLanguage === 'function'
         });
 
         return languageToUse;
@@ -50,7 +52,12 @@ export const initI18n = async () => {
 };
 
 export const changeLanguage = async (lang: "es" | "en") => {
-    await i18n.changeLanguage(lang);
+    if (i18n && typeof i18n.changeLanguage === 'function') {
+        await i18n.changeLanguage(lang);
+    } else {
+        console.error("i18n.changeLanguage is not available!", i18n);
+        // Fallback: modify language property directly if possible, though not recommended
+    }
     await AsyncStorage.setItem(LANGUAGE_KEY, lang);
 };
 

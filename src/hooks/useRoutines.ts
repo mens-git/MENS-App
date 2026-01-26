@@ -1,12 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Unsubscribe } from 'firebase/firestore';
 import { useEffect } from 'react';
-import { auth } from '../services/firebaseConfig';
+import { useAuth } from '../context/AuthContext';
 import { RoutineService } from '../services/routineService';
 
 export function useRoutines() {
     const queryClient = useQueryClient();
-    const userId = auth.currentUser?.uid;
+    const { user } = useAuth();
+    const userId = user?.uid;
 
     const { data: routines = [], isLoading, error } = useQuery({
         queryKey: ['routines', userId],

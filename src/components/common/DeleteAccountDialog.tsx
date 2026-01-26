@@ -26,6 +26,7 @@ interface DeleteAccountDialogProps {
     onConfirm: (password: string) => void;
     onCancel: () => void;
     isLoading?: boolean;
+    requirePassword?: boolean;
 }
 
 export const DeleteAccountDialog: React.FC<DeleteAccountDialogProps> = ({
@@ -34,6 +35,7 @@ export const DeleteAccountDialog: React.FC<DeleteAccountDialogProps> = ({
     onConfirm,
     onCancel,
     isLoading = false,
+    requirePassword = true,
 }) => {
     const [inputValue, setInputValue] = useState("");
     const [password, setPassword] = useState("");
@@ -49,8 +51,8 @@ export const DeleteAccountDialog: React.FC<DeleteAccountDialogProps> = ({
         }
     }, [visible]);
 
-    const isMatch = inputValue.trim() === username.trim();
-    const isPasswordValid = password.length > 0;
+    const isMatch = inputValue.trim().toLowerCase() === username.trim().toLowerCase(); // Case insensitive match for convenience
+    const isPasswordValid = requirePassword ? password.length > 0 : true;
     const canSubmit = isMatch && isPasswordValid;
 
     const showError = hasTriedSubmit && !isMatch && inputValue.length > 0;
@@ -88,11 +90,12 @@ export const DeleteAccountDialog: React.FC<DeleteAccountDialogProps> = ({
                         <Text style={styles.title}>ELIMINAR CUENTA</Text>
 
                         {/* Warning Message */}
+                        {/* Warning Message */}
                         <Text style={styles.message}>
                             Esta acción es <Text style={styles.bold}>permanente</Text>.
                             Se borrarán todos tus datos.
                             {"\n\n"}
-                            Escribe <Text style={styles.accent}>@{username}</Text> y tu contraseña para confirmar:
+                            Escribe <Text style={styles.accent}>@{username}</Text> {requirePassword ? "y tu contraseña " : ""}para confirmar:
                         </Text>
 
                         {/* Username Input */}
@@ -112,29 +115,33 @@ export const DeleteAccountDialog: React.FC<DeleteAccountDialogProps> = ({
                             editable={!isLoading}
                         />
 
-                        {/* Password Input */}
-                        <Text style={styles.label}>Contraseña</Text>
-                        <View style={styles.passwordContainer}>
-                            <TextInput
-                                style={styles.passwordInput}
-                                placeholder="Tu contraseña actual"
-                                placeholderTextColor={COLORS.textTertiary}
-                                value={password}
-                                onChangeText={setPassword}
-                                secureTextEntry={!showPassword}
-                                editable={!isLoading}
-                            />
-                            <TouchableOpacity
-                                style={styles.eyeButton}
-                                onPress={() => setShowPassword(!showPassword)}
-                            >
-                                {showPassword ? (
-                                    <EyeOff size={20} color={COLORS.textTertiary} />
-                                ) : (
-                                    <Eye size={20} color={COLORS.textTertiary} />
-                                )}
-                            </TouchableOpacity>
-                        </View>
+                        {/* Password Input (Only if required) */}
+                        {requirePassword && (
+                            <>
+                                <Text style={styles.label}>Contraseña</Text>
+                                <View style={styles.passwordContainer}>
+                                    <TextInput
+                                        style={styles.passwordInput}
+                                        placeholder="Tu contraseña actual"
+                                        placeholderTextColor={COLORS.textTertiary}
+                                        value={password}
+                                        onChangeText={setPassword}
+                                        secureTextEntry={!showPassword}
+                                        editable={!isLoading}
+                                    />
+                                    <TouchableOpacity
+                                        style={styles.eyeButton}
+                                        onPress={() => setShowPassword(!showPassword)}
+                                    >
+                                        {showPassword ? (
+                                            <EyeOff size={20} color={COLORS.textTertiary} />
+                                        ) : (
+                                            <Eye size={20} color={COLORS.textTertiary} />
+                                        )}
+                                    </TouchableOpacity>
+                                </View>
+                            </>
+                        )}
 
                         {/* Error Feedback */}
                         {showError && (

@@ -1,25 +1,126 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { GoogleSignin } from '@react-native-google-signin/google-signin';
 import {
     createUserWithEmailAndPassword,
     deleteUser,
     EmailAuthProvider,
+    GoogleAuthProvider,
     reauthenticateWithCredential,
+    signInWithCredential,
     signInWithEmailAndPassword,
-    UserCredential,
+    UserCredential
 } from "firebase/auth";
-import { collection, deleteDoc, doc, getDocs, query, where, writeBatch } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where, writeBatch } from "firebase/firestore";
 import { auth, db } from "./firebaseConfig";
 
+// Configure Google Sign-In
+GoogleSignin.configure({
+    webClientId: '530801724482-g2vd832v8uci7lcddjemh78elrd1rpiu.apps.googleusercontent.com',
+});
+
 export const AuthService = {
-    async register(email: string, password: string): Promise<UserCredential> {
+    async register(email: string, password: string, fullName: string): Promise<UserCredential> {
         const cred = await createUserWithEmailAndPassword(auth, email, password);
-        // We do NOT create the user document here anymore. 
-        // It will be created at the end of the Onboarding Data Tunnel.
+        const user = cred.user;
+
+        // Auto-generate username
+        // Strategy: @Firstname + 4 random digits
+        // Normalize to remove accents: "Tomás" -> "Tomas"
+        const normalized = fullName.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        let cleanName = normalized.split(' ')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+
+        // Fallback: if cleanName is empty, use email prefix
+        if (!cleanName) {
+            cleanName = email.split('@')[0].toLowerCase().replace(/[^a-z0-9]/g, '');
+        }
+        // Ultimate fallback
+        if (!cleanName) {
+            cleanName = 'user';
+        }
+
+        const randomSuffix = Math.floor(1000 + Math.random() * 9000);
+        const username = `@${cleanName}${randomSuffix}`;
+
+        // Create initial user document immediately
+        await setDoc(doc(db, 'users', user.uid), {
+            email: email,
+            displayName: fullName,
+            username: username,
+            photoURL: '',
+            experienceLevel: null, // Will be set in onboarding
+            onboardingCompleted: false,
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+
         return cred;
     },
 
     async login(email: string, password: string): Promise<UserCredential> {
         return signInWithEmailAndPassword(auth, email, password);
+    },
+
+    /**
+     * Sign in with Google
+     * @returns UserCredential from Firebase
+     */
+    async signInWithGoogle(): Promise<UserCredential> {
+        try {
+            // Check if device supports Google Play Services
+            await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+
+            // Force account picker by signing out first
+            try {
+                await GoogleSignin.signOut();
+            } catch (e) {
+                // Ignore - user might not have been signed in
+            }
+
+            // Get user info from Google (now will show picker)
+            const userInfo = await GoogleSignin.signIn();
+            const idToken = userInfo.data?.idToken;
+
+            if (!idToken) {
+                throw new Error('No ID token received from Google');
+            }
+
+            // Create Firebase credential with the Google ID token
+            const googleCredential = GoogleAuthProvider.credential(idToken);
+
+            // Sign in to Firebase with the credential
+            const cred = await signInWithCredential(auth, googleCredential);
+            const user = cred.user;
+
+            // Check if user document exists (is this a new user?)
+            const userDocRef = doc(db, 'users', user.uid);
+            const userDoc = await getDoc(userDocRef);
+
+            if (!userDoc.exists()) {
+                // New Google user - create their profile with auto-generated username
+                const displayName = user.displayName || userInfo.data?.user?.name || 'Usuario';
+
+                // Generate generic username: @user + 5-6 random digits
+                const randomSuffix = Math.floor(10000 + Math.random() * 90000); // 10000-99999
+                const username = `@user${randomSuffix}`;
+
+                await setDoc(userDocRef, {
+                    email: user.email,
+                    displayName: displayName,
+                    username: username,
+                    photoURL: user.photoURL || '',
+                    experienceLevel: null,
+                    onboardingCompleted: false,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                });
+                console.log('[AuthService] Created new Google user profile with username:', username);
+            }
+
+            return cred;
+        } catch (error: any) {
+            console.error('[AuthService] Google Sign-In error:', error);
+            throw error;
+        }
     },
 
     /**
@@ -42,7 +143,7 @@ export const AuthService = {
     /**
      * Delete user account completely
      * This is a destructive, irreversible operation.
-     * @param password - Required for re-authentication (security sensitive action)
+     * @param password - Required for re-authentication for password providers
      */
     async deleteAccount(password?: string): Promise<void> {
         const user = auth.currentUser;
@@ -53,18 +154,41 @@ export const AuthService = {
         const userId = user.uid;
         console.log(`[AuthService] Starting account deletion for user: ${userId}`);
 
-        // Step 0: Re-authenticate first if password is provided
-        if (password && user.email) {
+        // Detect provider type
+        const isGoogleUser = user.providerData.some(p => p.providerId === 'google.com');
+        const isPasswordUser = user.providerData.some(p => p.providerId === 'password');
+
+        // Step 0: Re-authenticate based on provider type
+        if (isPasswordUser && password && user.email) {
             try {
                 const credential = EmailAuthProvider.credential(user.email, password);
                 await reauthenticateWithCredential(user, credential);
-                console.log("[AuthService] Re-authenticated successfully");
+                console.log("[AuthService] Re-authenticated with password successfully");
             } catch (authError: any) {
                 console.error("[AuthService] Re-authentication failed:", authError);
                 if (authError.code === "auth/wrong-password" || authError.code === "auth/invalid-credential") {
                     throw new Error("Contraseña incorrecta. Por favor, verificá e intentá de nuevo.");
                 }
                 throw authError;
+            }
+        } else if (isGoogleUser) {
+            // For Google users, we need to re-auth with Google
+            try {
+                console.log("[AuthService] Attempting Google re-authentication...");
+                await GoogleSignin.hasPlayServices({ showPlayServicesUpdateDialog: true });
+                const userInfo = await GoogleSignin.signIn();
+                const idToken = userInfo.data?.idToken;
+
+                if (!idToken) {
+                    throw new Error('No se pudo obtener el token de Google. Intenta de nuevo.');
+                }
+
+                const googleCredential = GoogleAuthProvider.credential(idToken);
+                await reauthenticateWithCredential(user, googleCredential);
+                console.log("[AuthService] Re-authenticated with Google successfully");
+            } catch (googleError: any) {
+                console.error("[AuthService] Google re-auth failed:", googleError);
+                throw new Error("No se pudo verificar tu identidad con Google. Intenta cerrar sesión y volver a entrar.");
             }
         }
 
@@ -104,7 +228,7 @@ export const AuthService = {
             console.error("[AuthService] Failed at some step of account deletion:", error);
 
             if (error.code === "auth/requires-recent-login") {
-                throw new Error("Por seguridad, necesitamos validar tu contraseña nuevamente.");
+                throw new Error("Por seguridad, necesitás volver a iniciar sesión antes de eliminar tu cuenta.");
             }
             throw error;
         }

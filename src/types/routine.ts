@@ -2,10 +2,14 @@ import { Timestamp } from "firebase/firestore";
 import "react-native-get-random-values";
 import { v4 as uuidv4 } from "uuid";
 
+
+export type SetType = 'normal' | 'warmup' | 'left' | 'right';
+
 export interface PredefinedSet {
     setIndex: number;
     targetWeight?: number;  // Optional preset
-    targetReps?: number;    // Optional preset
+    targetReps?: string;    // Flexible: "10", "8-12", "AMRAP"
+    type: SetType;
 }
 
 import { BodyPartSlug } from "./bodyParts";
@@ -53,7 +57,9 @@ export const createEmptySet = (setIndex: number): PredefinedSet => ({
     setIndex,
     targetWeight: undefined,
     targetReps: undefined,
+    type: 'normal',
 });
+
 
 export const createEmptyExercise = (order: number): RoutineExercise => ({
     id: uuidv4(),
