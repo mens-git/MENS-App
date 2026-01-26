@@ -12,6 +12,7 @@ import { LogBox, StatusBar, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import 'react-native-get-random-values';
 import Toast from 'react-native-toast-message';
+import { ErrorBoundary } from '../src/components/common/ErrorBoundary';
 import { CustomSplashScreen } from '../src/components/splash/CustomSplashScreen';
 import { toastConfig } from '../src/components/ui/MensToast';
 import { initI18n } from '../src/config/i18n';
@@ -131,60 +132,62 @@ export default function RootLayout() {
 
     return (
         <GestureHandlerRootView style={{ flex: 1 }}>
-            <View style={{ flex: 1, backgroundColor: '#000000' }}>
-                {appIsReady && (
-                    <AuthProvider>
-                        <QueryProvider>
-                            <SettingsProvider>
-                                <WorkoutTimerProvider>
-                                    <WorkoutProvider>
-                                        <OnboardingProvider>
-                                            <StatusBar barStyle="light-content" backgroundColor={COLORS.background} />
-                                            <Stack screenOptions={{
-                                                headerShown: false,
-                                                contentStyle: { backgroundColor: 'transparent' }, // Enable stack-level transparency
-                                            }}>
-                                                <Stack.Screen name="index" />
-                                                <Stack.Screen name="language" />
-                                                <Stack.Screen name="terms" />
-                                                <Stack.Screen name="auth" />
-                                                <Stack.Screen name="forgot" />
-                                                <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
-                                                <Stack.Screen name="warning" />
-                                                <Stack.Screen name="(tabs)" />
-                                                <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
-                                                <Stack.Screen name="routines/create" />
-                                                <Stack.Screen name="routines/manual-editor" />
-                                                <Stack.Screen
-                                                    name="routines/[id]/train"
-                                                    options={{
-                                                        animation: 'slide_from_bottom',
-                                                        animationDuration: 200,
-                                                        gestureEnabled: true,
-                                                        contentStyle: { backgroundColor: 'transparent' },
-                                                        presentation: 'transparentModal',
-                                                    }}
-                                                />
-                                                <Stack.Screen name="routines/edit/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
-                                            </Stack>
-                                            <Toast config={toastConfig} />
-                                        </OnboardingProvider>
-                                    </WorkoutProvider>
-                                </WorkoutTimerProvider>
-                            </SettingsProvider>
-                        </QueryProvider>
-                    </AuthProvider>
-                )}
+            <ErrorBoundary>
+                <View style={{ flex: 1, backgroundColor: '#000000' }}>
+                    {appIsReady && (
+                        <AuthProvider>
+                            <QueryProvider>
+                                <SettingsProvider>
+                                    <WorkoutTimerProvider>
+                                        <WorkoutProvider>
+                                            <OnboardingProvider>
+                                                <StatusBar barStyle="light-content" backgroundColor={COLORS.background} />
+                                                <Stack screenOptions={{
+                                                    headerShown: false,
+                                                    contentStyle: { backgroundColor: 'transparent' }, // Enable stack-level transparency
+                                                }}>
+                                                    <Stack.Screen name="index" />
+                                                    <Stack.Screen name="language" />
+                                                    <Stack.Screen name="terms" />
+                                                    <Stack.Screen name="auth" />
+                                                    <Stack.Screen name="forgot" />
+                                                    <Stack.Screen name="onboarding" options={{ animation: 'fade' }} />
+                                                    <Stack.Screen name="warning" />
+                                                    <Stack.Screen name="(tabs)" />
+                                                    <Stack.Screen name="settings" options={{ animation: 'slide_from_right' }} />
+                                                    <Stack.Screen name="routines/create" />
+                                                    <Stack.Screen name="routines/manual-editor" />
+                                                    <Stack.Screen
+                                                        name="routines/[id]/train"
+                                                        options={{
+                                                            animation: 'slide_from_bottom',
+                                                            animationDuration: 200,
+                                                            gestureEnabled: true,
+                                                            contentStyle: { backgroundColor: 'transparent' },
+                                                            presentation: 'transparentModal',
+                                                        }}
+                                                    />
+                                                    <Stack.Screen name="routines/edit/[id]" options={{ presentation: 'modal', animation: 'slide_from_bottom' }} />
+                                                </Stack>
+                                                <Toast config={toastConfig} />
+                                            </OnboardingProvider>
+                                        </WorkoutProvider>
+                                    </WorkoutTimerProvider>
+                                </SettingsProvider>
+                            </QueryProvider>
+                        </AuthProvider>
+                    )}
 
-                {/* Custom Splash Screen - always rendered, handles its own animation */}
-                {showCustomSplash && (
-                    <CustomSplashScreen
-                        isReady={appIsReady}
-                        isNewUser={isNewUser}
-                        onAnimationComplete={() => setShowCustomSplash(false)}
-                    />
-                )}
-            </View>
+                    {/* Custom Splash Screen - always rendered, handles its own animation */}
+                    {showCustomSplash && (
+                        <CustomSplashScreen
+                            isReady={appIsReady}
+                            isNewUser={isNewUser}
+                            onAnimationComplete={() => setShowCustomSplash(false)}
+                        />
+                    )}
+                </View>
+            </ErrorBoundary>
         </GestureHandlerRootView>
     );
 }

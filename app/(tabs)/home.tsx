@@ -1,12 +1,10 @@
 import { useFocusEffect } from "@react-navigation/native";
-import { FlashList } from "@shopify/flash-list";
 import { useRouter } from "expo-router";
 import { doc, getDoc, updateDoc } from "firebase/firestore";
 import { Dumbbell, Flame, Moon, Plus } from "lucide-react-native";
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  ActivityIndicator,
   Dimensions,
   ScrollView,
   StyleSheet,
@@ -17,17 +15,15 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   AnimatedCard,
-  AnimatedSection,
-  AnimatedSlideIn
+  AnimatedSection
 } from "../../src/components/common/Animations";
 import { CalorieResultsModal } from "../../src/components/home/CalorieResultsModal";
 import { RecentWorkouts } from "../../src/components/home/RecentWorkouts";
+import { SkeletonHome } from "../../src/components/home/SkeletonHome";
 import { DaySelectorSheet } from "../../src/components/specific/DaySelectorSheet";
-import { RoutineCard } from "../../src/components/specific/RoutineCard";
 import { useRoutines } from "../../src/hooks/useRoutines";
 import { useTabBarInset } from "../../src/hooks/useTabBarInset";
 import { auth, db } from "../../src/services/firebaseConfig";
-import { RoutineService } from "../../src/services/routineService";
 import { WorkoutService } from "../../src/services/workoutService";
 import { useWorkoutStore } from "../../src/store/workoutStore";
 import { COLORS, FONT_SIZE, TYPOGRAPHY } from "../../src/theme/theme";
@@ -47,7 +43,6 @@ type UserMetrics = {
   streak: number;
   totalVolume7d: number;
 };
-
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 const CARD_GAP = 12;
 const PADDING_H = 24;
@@ -57,12 +52,10 @@ const HomeScreen: React.FC = () => {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const tabBarInset = useTabBarInset();
-  const AnyFlashList = FlashList as any;
   const { t } = useTranslation();
   const [userData, setUserData] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const { routines: userRoutines, loading: routinesLoading } = useRoutines();
-  const [communityRoutines, setCommunityRoutines] = useState<Routine[]>([]);
   const [selectedRoutineForTraining, setSelectedRoutineForTraining] = useState<Routine | null>(null);
   const [metrics, setMetrics] = useState<UserMetrics | null>(null);
   const [nextWorkout, setNextWorkout] = useState<{ routineId: string; dayIndex: number; isRestDay: boolean } | null>(null);
@@ -87,9 +80,8 @@ const HomeScreen: React.FC = () => {
       const userRef = doc(db, "users", user.uid);
 
       // Parallelize independent requests for maximum speed
-      const [userSnap, community, workout] = await Promise.all([
+      const [userSnap, workout] = await Promise.all([
         getDoc(userRef),
-        RoutineService.getCommunityRoutines(),
         WorkoutService.getWorkoutForToday(user.uid)
       ]);
 
@@ -97,7 +89,6 @@ const HomeScreen: React.FC = () => {
         setUserData(userSnap.data() as UserData);
       }
 
-      setCommunityRoutines(community);
       setNextWorkout(workout);
 
     } catch (e) {
@@ -203,13 +194,9 @@ const HomeScreen: React.FC = () => {
     }
   }, [selectedRoutineForTraining, startWorkout, router]);
 
+
   if (loading) {
-    return (
-      <View style={[styles.container, { paddingTop: insets.top + 20, justifyContent: 'center', alignItems: 'center' }]}>
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={{ color: COLORS.textSecondary, marginTop: 12, fontSize: 12 }}>Cargando...</Text>
-      </View>
-    );
+    return <SkeletonHome />;
   }
 
   const displayName =
@@ -305,53 +292,6 @@ const HomeScreen: React.FC = () => {
 
           {/* Recent Workouts Section */}
           <RecentWorkouts onViewAll={handleViewHistory} />
-
-          {/* Community Routines Section */}
-          <AnimatedSection delay={300} style={styles.section}>
-            <Text style={styles.sectionTitle}>{t('home.community_routines')}</Text>
-
-            {communityRoutines.length === 0 ? (
-              <AnimatedCard index={0} delay={350}>
-                <Text style={styles.emptyText}>{t('home.no_community_routines')}</Text>
-              </AnimatedCard>
-            ) : (
-              <View style={{ height: 180 }}>
-                <AnyFlashList
-                  data={communityRoutines}
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  estimatedItemSize={280}
-                  contentContainerStyle={{ paddingHorizontal: 24 }}
-                  renderItem={({ item, index }: any) => {
-                    const routine = item as Routine;
-                    const exerciseCount = routine.days.reduce((total, day) => total + day.exercises.length, 0);
-                    return (
-                      <AnimatedSlideIn key={routine.id} direction="right" index={index} delay={350}>
-                        <View style={styles.communityCard}>
-                          <RoutineCard
-                            name={routine.name}
-                            days={routine.daysPerWeek}
-                            exerciseCount={exerciseCount}
-                            variant="community"
-                            onPress={() => console.log("Start:", routine.name)}
-                          />
-                        </View>
-                      </AnimatedSlideIn>
-                    );
-                  }}
-                />
-              </View>
-            )}
-
-            <AnimatedCard index={0} delay={500}>
-              <TouchableOpacity
-                style={styles.viewMore}
-                onPress={() => console.log("View more community routines")}
-              >
-                <Text style={styles.viewMoreText}>{t('home.view_more')}</Text>
-              </TouchableOpacity>
-            </AnimatedCard>
-          </AnimatedSection>
         </ScrollView>
 
         <DaySelectorSheet
@@ -390,9 +330,6 @@ const styles = StyleSheet.create({
     color: COLORS.textPrimary,
     marginBottom: 32,
   },
-  section: {
-    marginBottom: 48,
-  },
   heroSection: {
     marginBottom: 12,
   },
@@ -401,24 +338,6 @@ const styles = StyleSheet.create({
     fontSize: FONT_SIZE.xl,
     color: COLORS.textPrimary,
     marginBottom: 16,
-  },
-  emptyText: {
-    ...TYPOGRAPHY.body,
-    color: COLORS.textSecondary,
-    textAlign: "center",
-    paddingVertical: 20,
-  },
-  communityCard: {
-    width: 280,
-  },
-  viewMore: {
-    marginTop: 12,
-    alignItems: "center",
-  },
-  viewMoreText: {
-    ...TYPOGRAPHY.button,
-    fontSize: FONT_SIZE.md,
-    color: COLORS.primary,
   },
   statsSection: {
     marginBottom: 32,

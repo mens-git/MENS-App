@@ -68,7 +68,11 @@ const LiquidGlassToast: React.FC<LiquidGlassToastProps> = ({ text1, text2, accen
 
     return (
         <Animated.View
-            style={[styles.shadowContainer, animatedStyle]}
+            style={[
+                styles.shadowContainer,
+                { shadowColor: accentColor },
+                animatedStyle
+            ]}
         >
             <BlurView
                 intensity={Platform.OS === 'ios' ? 40 : 100}
@@ -98,19 +102,28 @@ const styles = StyleSheet.create({
         marginTop: 10,
         minHeight: 58, // Never smaller than circle
         // Height is auto to hug content
-        shadowColor: "#000",
-        shadowOffset: { width: 0, height: 12 },
-        shadowOpacity: 0.45,
-        shadowRadius: 18,
-        elevation: 14,
+        shadowOffset: { width: 0, height: 8 },
+        shadowOpacity: 0.5,
+        shadowRadius: 24,
+        elevation: 10,
         borderRadius: 29,
-        overflow: 'hidden',
+        // Remove overflow hidden to let shadow glow outside?
+        // Wait, if overflow is hidden, shadow might be clipped if it's considered "content" in some views,
+        // but for iOS shadow is outside the frame.
+        // Actually, if I have overflow: hidden on the container, the BlurView inside is clipped (good for border radius),
+        // but the shadow is on the container itself.
+        // If container has overflow: hidden, shadow is CUT OFF on iOS. 
+        // I must remove overflow: 'hidden' from shadowContainer and put it on blurContainer 
+        // to ensure circle shape AND shadow visibility.
+        // The original code had overflow: 'hidden'. This kills the shadow on iOS if the shadow is outside.
+        // Let's remove overflow: 'hidden' here.
     },
     blurContainer: {
         flex: 1,
         borderRadius: 29,
         borderWidth: 1.5, // Slightly thicker for "Glass" edge
         borderColor: 'rgba(255,255,255,0.08)',
+        overflow: 'hidden', // Moved here for corner clipping
     },
     surface: {
         flex: 1,

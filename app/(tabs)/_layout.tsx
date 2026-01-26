@@ -106,14 +106,8 @@ export default function TabsLayout() {
   // Visual: Home[0] | Stats[1] | ACTION[2] | Explore[3] | Profile[4]
   // Page:   Home[0] | Stats[1] |    --     | Explore[2] | Profile[3]
 
-  const handleTabPress = useCallback((visualIndex: number) => {
+  const handleTabPress = useCallback((targetPageIndex: number) => {
     MensHaptics.selection();
-
-    // Convert Visual Index to Page Index
-    let targetPageIndex = visualIndex;
-    if (visualIndex > 2) {
-      targetPageIndex = visualIndex - 1; // Skip the action button
-    }
 
     if (targetPageIndex !== currentPageIndex) {
       setCurrentPageIndex(targetPageIndex);
